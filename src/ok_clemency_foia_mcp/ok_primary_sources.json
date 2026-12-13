@@ -1,0 +1,55 @@
+[
+  {
+    "id": "ppb-dockets",
+    "title": "Oklahoma Pardon and Parole Board — Dockets and Results",
+    "url": "https://oklahoma.gov/ppb/dockets-results.html",
+    "scope": "main",
+    "marker": "Oklahoma Pardon and Parole Board Docket Search"
+  },
+  {
+    "id": "ppb-statistics",
+    "title": "Oklahoma Pardon and Parole Board — statistics and resources",
+    "url": "https://oklahoma.gov/ppb/forms/applications-forms-resources.html",
+    "scope": "main",
+    "marker": "Annual Statistic Report"
+  },
+  {
+    "id": "ppb-fy2026",
+    "title": "Oklahoma Pardon and Parole Board — FY 2026 voting report",
+    "url": "https://oklahoma.gov/content/dam/ok/en/ppb/documents/forms/fy-26-stats/PPB%20FY%202025-2026.pdf",
+    "scope": "pdf"
+  },
+  {
+    "id": "odoc-reports",
+    "title": "Oklahoma Department of Corrections — data and progress reports",
+    "url": "https://oklahoma.gov/doc/media-relations.html",
+    "scope": "main",
+    "marker": "Progress Reports"
+  },
+  {
+    "id": "odoc-cy2025",
+    "title": "Oklahoma Department of Corrections — CY 2025 annual progress report",
+    "url": "https://oklahoma.gov/content/dam/ok/en/doc/documents/agency-information/progress-reports/CY2025_AnnualProgressReport.pdf",
+    "scope": "pdf"
+  },
+  {
+    "id": "odoc-custody",
+    "title": "Oklahoma Department of Corrections — Deaths in Custody dashboard",
+    "url": "https://oklahoma.gov/doc/deaths-in-custody.html",
+    "scope": "main",
+    "marker": "Total Deaths"
+  },
+  {
+    "id": "oscn-orders",
+    "title": "Oklahoma State Courts Network — Supreme Court Orders",
+    "url": "https://www.oscn.net/orders/",
+    "scope": "main",
+    "marker": "Supreme Court Orders"
+  },
+  {
+    "id": "bjs-ok-prisoners-2023",
+    "title": "Bureau of Justice Statistics — Prisoners in 2023, Table 2, Oklahoma only",
+    "url": "https://bjs.ojp.gov/document/p23st.zip",
+    "scope": "p23stt02-ok"
+  }
+]
