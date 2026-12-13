@@ -294,22 +294,22 @@ def main(argv: list[str] | None = None) -> None:
     """Entry point selecting one of the two offline legal MCP servers."""
     args = sys.argv[1:] if argv is None else list(argv)
     if args in (["-h"], ["--help"]):
-        print("Usage: open-legal-mcp {ok_clemency_foia_mcp|citation_check_mcp} [--check|--version|--help]")
+        print("Usage: open-legal-mcp {ok_clemency_ora_mcp|citation_check_mcp} [--check|--version|--help]")
         return
     if args == ["--version"]:
         print(f"open-legal-mcp {VERSION}")
         return
-    if args and args[0] == "ok_clemency_foia_mcp":
-        import ok_clemency_foia_mcp
+    if args and args[0] == "ok_clemency_ora_mcp":
+        import ok_clemency_ora_mcp
 
-        ok_clemency_foia_mcp.main(args[1:])
+        ok_clemency_ora_mcp.main(args[1:])
     elif args and args[0] == "citation_check_mcp":
         import citation_check_mcp
 
         citation_check_mcp.main(args[1:])
     else:
         print(
-            "Usage: open-legal-mcp {ok_clemency_foia_mcp|citation_check_mcp} [--check|--version|--help]",
+            "Usage: open-legal-mcp {ok_clemency_ora_mcp|citation_check_mcp} [--check|--version|--help]",
             file=sys.stderr,
         )
         raise SystemExit(2)

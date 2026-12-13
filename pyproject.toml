@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "open-legal-mcp"
 version = "0.1.0"
-description = "Offline Oklahoma public sources and citation format MCP servers"
+description = "Offline Oklahoma Open Records Act (ORA, 51 O.S. § 24A.1 et seq.) public sources and citation format MCP servers"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -24,7 +24,7 @@ Repository = "https://github.com/ParaProServices/open-legal-mcp"
 Issues = "https://github.com/ParaProServices/open-legal-mcp/issues"
 
 [project.scripts]
-ok_clemency_foia_mcp = "ok_clemency_foia_mcp:main"
+ok_clemency_ora_mcp = "ok_clemency_ora_mcp:main"
 citation_check_mcp = "citation_check_mcp:main"
 open-legal-mcp = "legal_stdio:main"
 
@@ -36,5 +36,5 @@ py-modules = ["legal_stdio"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-ok_clemency_foia_mcp = ["*.json"]
+ok_clemency_ora_mcp = ["*.json"]
 citation_check_mcp = ["*.json"]

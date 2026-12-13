@@ -5,12 +5,12 @@ import threading
 import unittest
 from contextlib import contextmanager
 
-OK = "ok_clemency_foia_mcp"
+OK = "ok_clemency_ora_mcp"
 CITE = "citation_check_mcp"
 EXPECTED = {
     OK: [
         "ok_commutation_process_overview",
-        "ok_foia_source_registry",
+        "ok_ora_source_registry",
         "ok_clemency_scope_check",
     ],
     CITE: ["parse_legal_citation", "verify_citation_against_catalog"],
@@ -323,7 +323,7 @@ class StdioTests(unittest.TestCase):
             "sys",
             "typing",
             "urllib.parse",
-            "ok_clemency_foia_mcp",
+            "ok_clemency_ora_mcp",
             "citation_check_mcp",
         }
         src_root = Path(__file__).resolve().parents[1] / "src"

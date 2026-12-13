@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.paraproservices/ok_clemency_foia_mcp",
+  "name": "io.github.paraproservices/ok_clemency_ora_mcp",
   "description": "Read-only Oklahoma clemency overview, public agency sources and jurisdiction checks.",
   "version": "0.1.0",
   "packages": [
@@ -14,7 +14,7 @@
       "packageArguments": [
         {
           "type": "positional",
-          "value": "ok_clemency_foia_mcp"
+          "value": "ok_clemency_ora_mcp"
         }
       ]
     }

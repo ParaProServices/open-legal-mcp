@@ -81,7 +81,7 @@ def ok_commutation_process_overview() -> Object:
     }
 
 
-def ok_foia_source_registry() -> Object:
+def ok_ora_source_registry() -> Object:
     try:
         raw = files(__package__).joinpath(SNAPSHOT).read_bytes()
     except OSError:
@@ -122,7 +122,7 @@ DOTTED_ABBREV = re.compile(
 )
 FEDERAL_US = re.compile(
     r"(?<![A-Za-z])(?:u\.s\.|united states)\s+"
-    r"(?:pardon|parole|clemency|commutation|prisons?|bureau|sentenc|convict|offense|court|foia|records)\b",
+    r"(?:pardon|parole|clemency|commutation|prisons?|bureau|sentenc|convict|offense|court|foia|ora|open records|records)\b",
     re.I,
 )
 OTHER_CODES = set(
@@ -185,7 +185,7 @@ TOOLS = [
         "Compare Oklahoma commutation, pardon and parole with primary sources.",
     ),
     Tool(
-        ok_foia_source_registry,
+        ok_ora_source_registry,
         "List Oklahoma agency sources from a fixed snapshot. No requests are submitted.",
     ),
     Tool(

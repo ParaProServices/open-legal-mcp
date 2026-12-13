@@ -19,7 +19,7 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(project["scripts"][project["name"]], "legal_stdio:main")
         self.assertTrue((ROOT / "MANIFEST.in").is_file())
         for filename, module in (
-            ("server-ok-foia.json", "ok_clemency_foia_mcp"),
+            ("server-ok-ora.json", "ok_clemency_ora_mcp"),
             ("server-citation-check.json", "citation_check_mcp"),
         ):
             draft = json.loads((ROOT / filename).read_bytes())
@@ -56,7 +56,7 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("org.example/", readme)
         self.assertNotIn("remain public-domain official publications", readme)
         self.assertIn("retain their own copyright, access, and reuse terms", readme)
-        self.assertIn("mcp-name: io.github.paraproservices/ok_clemency_foia_mcp", readme)
+        self.assertIn("mcp-name: io.github.paraproservices/ok_clemency_ora_mcp", readme)
         self.assertIn("mcp-name: io.github.paraproservices/citation_check_mcp", readme)
 
     def test_client_configs(self):
@@ -72,8 +72,8 @@ class DistributionTests(unittest.TestCase):
                 if fmt == "json"
                 else tomllib.loads(data)["mcp_servers"]
             )
-            self.assertEqual(set(servers), {"ok_clemency_foia", "citation_check"})
-            self.assertEqual(servers["ok_clemency_foia"]["command"], "ok_clemency_foia_mcp")
+            self.assertEqual(set(servers), {"ok_clemency_ora", "citation_check"})
+            self.assertEqual(servers["ok_clemency_ora"]["command"], "ok_clemency_ora_mcp")
             self.assertEqual(servers["citation_check"]["command"], "citation_check_mcp")
             for cfg in servers.values():
                 self.assertEqual(cfg["args"], [])

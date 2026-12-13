@@ -10,18 +10,18 @@ Install from this checkout (not yet published to PyPI), then run `--check` to ve
 
 ```sh
 python3 -m pip install .
-ok_clemency_foia_mcp --check
+ok_clemency_ora_mcp --check
 citation_check_mcp --check
 ```
 
 On Windows, replace `python3` with `python`. To run directly from source without installing, set `$env:PYTHONPATH = "src"` (PowerShell) or `export PYTHONPATH=src` (POSIX):
 
 ```sh
-python -B -m ok_clemency_foia_mcp
+python -B -m ok_clemency_ora_mcp
 python -B -m citation_check_mcp
 ```
 
-For a local MCP client, set the working directory to this project root and set its environment variable `PYTHONPATH` to `src`. Use `python` as the command and either `["-B", "-m", "ok_clemency_foia_mcp"]` or `["-B", "-m", "citation_check_mcp"]` as arguments. The servers wait for UTF-8, newline-delimited JSON-RPC 2.0 on stdin. Each response occupies one stdout line. Close stdin to exit.
+For a local MCP client, set the working directory to this project root and set its environment variable `PYTHONPATH` to `src`. Use `python` as the command and either `["-B", "-m", "ok_clemency_ora_mcp"]` or `["-B", "-m", "citation_check_mcp"]` as arguments. The servers wait for UTF-8, newline-delimited JSON-RPC 2.0 on stdin. Each response occupies one stdout line. Close stdin to exit.
 
 ### Connect a client (after `python -m pip install .`)
 
@@ -30,7 +30,7 @@ For a local MCP client, set the working directory to this project root and set i
 ```json
 {
   "mcpServers": {
-    "ok_clemency_foia": { "command": "ok_clemency_foia_mcp", "args": [] },
+    "ok_clemency_ora": { "command": "ok_clemency_ora_mcp", "args": [] },
     "citation_check": { "command": "citation_check_mcp", "args": [] }
   }
 }
@@ -41,7 +41,7 @@ For a local MCP client, set the working directory to this project root and set i
 ```json
 {
   "mcpServers": {
-    "ok_clemency_foia": { "type": "stdio", "command": "ok_clemency_foia_mcp", "args": [] },
+    "ok_clemency_ora": { "type": "stdio", "command": "ok_clemency_ora_mcp", "args": [] },
     "citation_check": { "type": "stdio", "command": "citation_check_mcp", "args": [] }
   }
 }
@@ -50,8 +50,8 @@ For a local MCP client, set the working directory to this project root and set i
 #### Codex (`~/.codex/config.toml`)
 
 ```toml
-[mcp_servers.ok_clemency_foia]
-command = "ok_clemency_foia_mcp"
+[mcp_servers.ok_clemency_ora]
+command = "ok_clemency_ora_mcp"
 args = []
 
 [mcp_servers.citation_check]
@@ -64,7 +64,7 @@ args = []
 ```json
 {
   "mcpServers": {
-    "ok_clemency_foia": { "command": "ok_clemency_foia_mcp", "args": [] },
+    "ok_clemency_ora": { "command": "ok_clemency_ora_mcp", "args": [] },
     "citation_check": { "command": "citation_check_mcp", "args": [] }
   }
 }
@@ -73,8 +73,8 @@ args = []
 #### Grok CLI (`~/.grok/config.toml` or `.grok/config.toml`)
 
 ```toml
-[mcp_servers.ok_clemency_foia]
-command = "ok_clemency_foia_mcp"
+[mcp_servers.ok_clemency_ora]
+command = "ok_clemency_ora_mcp"
 args = []
 
 [mcp_servers.citation_check]
@@ -109,10 +109,10 @@ The same JSON object appears in `result.structuredContent` and as serialized tex
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `ok_commutation_process_overview` | `{}` | Commutation, pardon and parole effects, decision makers, limits, `as_of` date, and source links |
-| `ok_foia_source_registry` | `{}` | Seven Oklahoma source records with titles, URLs, scope, available markers, `as_of` date, and snapshot digest |
+| `ok_ora_source_registry` | `{}` | Seven Oklahoma Open Records Act (ORA, 51 O.S. § 24A.1 et seq.) public source records with titles, URLs, scope, available markers, `as_of` date, and snapshot digest |
 | `ok_clemency_scope_check` | `query` | Jurisdiction classification and closed-vocabulary `matched_markers` |
 
-The overview includes short excerpts from Okla. Const. art. VI, § 10 and 57 O.S. §§ 332.2 and 332.7, with primary links and separate summaries. The bundled [source snapshot](src/ok_clemency_foia_mcp/ok_primary_sources.json) is integrity-checked by SHA-256. The registry excludes the federal archive and returns Oklahoma agency and court links only. No docket entries, personal records or archive contents are bundled. A changed snapshot yields `ABSTAIN_SNAPSHOT_MISMATCH`. An unreadable file yields `ABSTAIN_SNAPSHOT_UNAVAILABLE`.
+The overview includes short excerpts from Okla. Const. art. VI, § 10 and 57 O.S. §§ 332.2 and 332.7, with primary links and separate summaries. The bundled [source snapshot](src/ok_clemency_ora_mcp/ok_primary_sources.json) is integrity-checked by SHA-256. The registry excludes the federal archive and returns Oklahoma agency and court links only. No docket entries, personal records or archive contents are bundled. A changed snapshot yields `ABSTAIN_SNAPSHOT_MISMATCH`. An unreadable file yields `ABSTAIN_SNAPSHOT_UNAVAILABLE`.
 
 The scope check recognizes explicit state names, territories, federal cues, dotted abbreviations, and postal codes. Oklahoma, Okla., and standalone uppercase OK can produce `IN_SCOPE_OKLAHOMA`. Another recognized jurisdiction or federal/tribal/military marker takes precedence, including in mixed requests, and returns `OUT_OF_SCOPE_NON_OKLAHOMA`. Missing markers (including conversational `OK, ...`) yield `ABSTAIN_UNCLEAR_JURISDICTION`. This lexical check cannot resolve context or cities; use full state names. It never answers the query.
 
@@ -136,7 +136,7 @@ Verification covers bibliographic metadata only. It does not establish a holding
 
 ## Distribution, licensing, and tests
 
-[Oklahoma manifest](server-ok-foia.json) (`io.github.paraproservices/ok_clemency_foia_mcp`) and [citation manifest](server-citation-check.json) (`io.github.paraproservices/citation_check_mcp`) follow the MCP Registry schema. Install from this local checkout until published to PyPI. The installed commands `open-legal-mcp ok_clemency_foia_mcp` and `open-legal-mcp citation_check_mcp` select the same servers as their individual console scripts (`ok_clemency_foia_mcp` and `citation_check_mcp`), and all three accept `--check`, `--version`, and `--help`. No package registry access is needed for local use.
+[Oklahoma manifest](server-ok-ora.json) (`io.github.paraproservices/ok_clemency_ora_mcp`) and [citation manifest](server-citation-check.json) (`io.github.paraproservices/citation_check_mcp`) follow the MCP Registry schema. Install from this local checkout until published to PyPI. The installed commands `open-legal-mcp ok_clemency_ora_mcp` and `open-legal-mcp citation_check_mcp` select the same servers as their individual console scripts (`ok_clemency_ora_mcp` and `citation_check_mcp`), and all three accept `--check`, `--version`, and `--help`. No package registry access is needed for local use.
 
 PowerShell
 
@@ -151,7 +151,7 @@ POSIX
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-The offline suite includes interactive subprocess tests for both servers. The [MIT License](LICENSE) covers this package's software and its original metadata files (`src/citation_check_mcp/catalog.json` and `src/ok_clemency_foia_mcp/ok_primary_sources.json`). Linked third-party federal (U.S. Supreme Court / Library of Congress) and Oklahoma state agency, court, and legislative materials retain their own copyright, access, and reuse terms; verify reuse permissions directly with each linked source.
+The offline suite includes interactive subprocess tests for both servers. The [MIT License](LICENSE) covers this package's software and its original metadata files (`src/citation_check_mcp/catalog.json` and `src/ok_clemency_ora_mcp/ok_primary_sources.json`). Linked third-party federal (U.S. Supreme Court / Library of Congress) and Oklahoma state agency, court, and legislative materials retain their own copyright, access, and reuse terms; verify reuse permissions directly with each linked source.
 
-<!-- mcp-name: io.github.paraproservices/ok_clemency_foia_mcp -->
+<!-- mcp-name: io.github.paraproservices/ok_clemency_ora_mcp -->
 <!-- mcp-name: io.github.paraproservices/citation_check_mcp -->

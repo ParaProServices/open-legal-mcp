@@ -5,7 +5,7 @@ from importlib.resources import files
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-import ok_clemency_foia_mcp as ok
+import ok_clemency_ora_mcp as ok
 
 
 class OklahomaTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class OklahomaTests(unittest.TestCase):
         self.assertIn("single-stage", overview["commutation"]["process"][-1])
 
     def test_registry_snapshot_and_filter(self):
-        result = ok.ok_foia_source_registry()
+        result = ok.ok_ora_source_registry()
         raw = files(ok).joinpath("ok_primary_sources.json").read_bytes()
         digest = "9fc973c15e4307a686e6db0412ee86b2f200e5abe7c619966e41d06ff250a062"
         self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
@@ -75,14 +75,14 @@ class OklahomaTests(unittest.TestCase):
     def test_registry_fails_closed(self):
         with patch.object(ok, "DIGEST", ""):
             self.assertEqual(
-                ok.ok_foia_source_registry(),
+                ok.ok_ora_source_registry(),
                 {"status": "ABSTAIN_SNAPSHOT_MISMATCH", "sources": []},
             )
 
     def test_missing_snapshot_abstains(self):
         with patch.object(ok, "files", side_effect=FileNotFoundError):
             self.assertEqual(
-                ok.ok_foia_source_registry(),
+                ok.ok_ora_source_registry(),
                 {"status": "ABSTAIN_SNAPSHOT_UNAVAILABLE", "sources": []},
             )
 
