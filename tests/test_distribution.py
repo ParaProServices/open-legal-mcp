@@ -24,7 +24,7 @@ class DistributionTests(unittest.TestCase):
         ):
             draft = json.loads((ROOT / filename).read_bytes())
             self.assertFalse(draft["name"].startswith("org.example/"))
-            self.assertEqual(draft["name"], "io.github.paraproservices/" + module)
+            self.assertEqual(draft["name"], "io.github.ParaProServices/" + module)
             self.assertEqual(draft["version"], VERSION)
             self.assertEqual(
                 draft["packages"],
@@ -56,8 +56,8 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("org.example/", readme)
         self.assertNotIn("remain public-domain official publications", readme)
         self.assertIn("retain their own copyright, access, and reuse terms", readme)
-        self.assertIn("mcp-name: io.github.paraproservices/ok_clemency_ora_mcp", readme)
-        self.assertIn("mcp-name: io.github.paraproservices/citation_check_mcp", readme)
+        self.assertIn("mcp-name: io.github.ParaProServices/ok_clemency_ora_mcp", readme)
+        self.assertIn("mcp-name: io.github.ParaProServices/citation_check_mcp", readme)
 
     def test_client_configs(self):
         readme = (ROOT / "README.md").read_text("utf-8")

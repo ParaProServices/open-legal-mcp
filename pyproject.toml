@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-legal-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "Offline Oklahoma Open Records Act (ORA, 51 O.S. § 24A.1 et seq.) public sources and citation format MCP servers"
 readme = "README.md"
 requires-python = ">=3.11"

@@ -8,7 +8,7 @@ from typing import Any
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PROTOCOL = "2025-06-18"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 MAX_LINE = 65536
 Object = dict[str, Any]
 

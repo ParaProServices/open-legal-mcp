@@ -136,7 +136,7 @@ Verification covers bibliographic metadata only. It does not establish a holding
 
 ## Distribution, licensing, and tests
 
-[Oklahoma manifest](server-ok-ora.json) (`io.github.paraproservices/ok_clemency_ora_mcp`) and [citation manifest](server-citation-check.json) (`io.github.paraproservices/citation_check_mcp`) follow the MCP Registry schema. Install from this local checkout until published to PyPI. The installed commands `open-legal-mcp ok_clemency_ora_mcp` and `open-legal-mcp citation_check_mcp` select the same servers as their individual console scripts (`ok_clemency_ora_mcp` and `citation_check_mcp`), and all three accept `--check`, `--version`, and `--help`. No package registry access is needed for local use.
+[Oklahoma manifest](server-ok-ora.json) (`io.github.ParaProServices/ok_clemency_ora_mcp`) and [citation manifest](server-citation-check.json) (`io.github.ParaProServices/citation_check_mcp`) follow the MCP Registry schema. Install from this local checkout until published to PyPI. The installed commands `open-legal-mcp ok_clemency_ora_mcp` and `open-legal-mcp citation_check_mcp` select the same servers as their individual console scripts (`ok_clemency_ora_mcp` and `citation_check_mcp`), and all three accept `--check`, `--version`, and `--help`. No package registry access is needed for local use.
 
 PowerShell
 
@@ -153,5 +153,5 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 
 The offline suite includes interactive subprocess tests for both servers. The [MIT License](LICENSE) covers this package's software and its original metadata files (`src/citation_check_mcp/catalog.json` and `src/ok_clemency_ora_mcp/ok_primary_sources.json`). Linked third-party federal (U.S. Supreme Court / Library of Congress) and Oklahoma state agency, court, and legislative materials retain their own copyright, access, and reuse terms; verify reuse permissions directly with each linked source.
 
-<!-- mcp-name: io.github.paraproservices/ok_clemency_ora_mcp -->
-<!-- mcp-name: io.github.paraproservices/citation_check_mcp -->
+<!-- mcp-name: io.github.ParaProServices/ok_clemency_ora_mcp -->
+<!-- mcp-name: io.github.ParaProServices/citation_check_mcp -->
