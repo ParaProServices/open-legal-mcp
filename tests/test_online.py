@@ -478,17 +478,17 @@ class CourtListenerVerificationTests(unittest.TestCase):
 
     def test_numbered_federal_and_dc_circuits_match_and_distinct_circuits_mismatch(self):
         numbered = (
-            (1, "First", ("First Circuit", "1st Cir.", "1st Circuit", "U.S. 1st Cir.", "ca1")),
-            (2, "Second", ("Second Circuit", "2d Cir.", "2nd Cir.", "ca2")),
-            (3, "Third", ("Third Circuit", "3d Cir.", "3rd Cir.", "ca3")),
-            (4, "Fourth", ("Fourth Circuit", "4th Cir.", "ca4")),
-            (5, "Fifth", ("Fifth Circuit", "5th Cir.", "ca5")),
-            (6, "Sixth", ("Sixth Circuit", "6th Cir.", "ca6")),
-            (7, "Seventh", ("Seventh Circuit", "7th Cir.", "ca7")),
-            (8, "Eighth", ("Eighth Circuit", "8th Cir.", "ca8")),
-            (9, "Ninth", ("Ninth Circuit", "9th Cir.", "ca9")),
-            (10, "Tenth", ("Tenth Circuit", "10th Cir.", "10th Circuit", "U.S. 10th Cir.", "ca10")),
-            (11, "Eleventh", ("Eleventh Circuit", "11th Cir.", "ca11")),
+            (1, "First", ("First Circuit", "1st Cir.", "1st Circuit", "U.S. 1st Cir.", "ca1", "First Circuit Court of Appeals", "Court of Appeals, First Circuit", "1st Cir. Ct. App.")),
+            (2, "Second", ("Second Circuit", "2d Cir.", "2nd Cir.", "ca2", "Second Circuit Court of Appeals", "Court of Appeals, Second Circuit", "2d Cir. Ct. App.")),
+            (3, "Third", ("Third Circuit", "3d Cir.", "3rd Cir.", "ca3", "Third Circuit Court of Appeals", "Court of Appeals, Third Circuit", "3d Cir. Ct. App.")),
+            (4, "Fourth", ("Fourth Circuit", "4th Cir.", "ca4", "Fourth Circuit Court of Appeals", "Court of Appeals, Fourth Circuit", "4th Cir. Ct. App.")),
+            (5, "Fifth", ("Fifth Circuit", "5th Cir.", "ca5", "Fifth Circuit Court of Appeals", "Court of Appeals, Fifth Circuit", "5th Cir. Ct. App.")),
+            (6, "Sixth", ("Sixth Circuit", "6th Cir.", "ca6", "Sixth Circuit Court of Appeals", "Court of Appeals, Sixth Circuit", "6th Cir. Ct. App.")),
+            (7, "Seventh", ("Seventh Circuit", "7th Cir.", "ca7", "Seventh Circuit Court of Appeals", "Court of Appeals, Seventh Circuit", "7th Cir. Ct. App.")),
+            (8, "Eighth", ("Eighth Circuit", "8th Cir.", "ca8", "Eighth Circuit Court of Appeals", "Court of Appeals, Eighth Circuit", "8th Cir. Ct. App.")),
+            (9, "Ninth", ("Ninth Circuit", "9th Cir.", "ca9", "Ninth Circuit Court of Appeals", "Court of Appeals, Ninth Circuit", "9th Cir. Ct. App.")),
+            (10, "Tenth", ("Tenth Circuit", "10th Cir.", "10th Circuit", "U.S. 10th Cir.", "ca10", "Tenth Circuit Court of Appeals", "Court of Appeals, Tenth Circuit", "10th Cir. Ct. App.")),
+            (11, "Eleventh", ("Eleventh Circuit", "11th Cir.", "ca11", "Eleventh Circuit Court of Appeals", "Court of Appeals, Eleventh Circuit", "11th Cir. Ct. App.")),
         )
         for _num, word, forms in numbered:
             for returned in (
@@ -511,13 +511,19 @@ class CourtListenerVerificationTests(unittest.TestCase):
                         self.assertIs(res["verified"], True)
                         self.assertIs(res["court_checked"], True)
 
-        # Federal and D.C. Circuits match both with and without the "United States" prefix.
+        # Federal and D.C. Circuits match across word orders with and without "United States".
         special_cases = (
             ("Federal Circuit", "Court of Appeals for the Federal Circuit"),
             ("Fed. Cir.", "United States Court of Appeals for the Federal Circuit"),
+            ("Federal Circuit Court of Appeals", "Court of Appeals for the Federal Circuit"),
+            ("Court of Appeals, Federal Circuit", "United States Court of Appeals for the Federal Circuit"),
+            ("Fed. Cir. Ct. App.", "Court of Appeals for the Federal Circuit"),
             ("cafc", "Court of Appeals for the Federal Circuit"),
             ("D.C. Circuit", "Court of Appeals for the District of Columbia Circuit"),
             ("DC Circuit", "United States Court of Appeals for the D.C. Circuit"),
+            ("D.C. Circuit Court of Appeals", "Court of Appeals for the District of Columbia Circuit"),
+            ("Court of Appeals, D.C. Circuit", "United States Court of Appeals for the District of Columbia Circuit"),
+            ("D.C. Cir. Ct. App.", "Court of Appeals for the District of Columbia Circuit"),
             ("cadc", "Court of Appeals for the D.C. Circuit"),
         )
         for supplied, returned in special_cases:
@@ -531,7 +537,7 @@ class CourtListenerVerificationTests(unittest.TestCase):
                 self.assertEqual(res["status"], "VERIFIED_COURTLISTENER")
                 self.assertIs(res["court_checked"], True)
 
-        # Two different circuits must never match.
+        # Two different circuits or non-circuit courts mentioning a circuit must never match.
         mismatches = (
             ("Tenth Circuit", "Court of Appeals for the Ninth Circuit"),
             ("First Circuit", "Court of Appeals for the Eleventh Circuit"),
@@ -539,6 +545,10 @@ class CourtListenerVerificationTests(unittest.TestCase):
             ("Tenth Circuit", "Court of Appeals for the Federal Circuit"),
             ("Tenth Circuit", "Court of Appeals for the District of Columbia Circuit"),
             ("Federal Circuit", "Court of Appeals for the District of Columbia Circuit"),
+            ("Tenth Circuit Bankruptcy Appellate Panel", "Court of Appeals for the Tenth Circuit"),
+            ("Tenth Circuit Bankruptcy Appellate Panel", "United States Court of Appeals for the Tenth Circuit"),
+            ("United States District Court for the Tenth Circuit", "Court of Appeals for the Tenth Circuit"),
+            ("United States District Court for the Tenth Circuit", "United States Court of Appeals for the Tenth Circuit"),
         )
         for supplied, returned in mismatches:
             with self.subTest(mismatch_supplied=supplied, mismatch_returned=returned):
