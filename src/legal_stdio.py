@@ -19,6 +19,8 @@ class Tool:
     description: str
     required: tuple[str, ...] = ()
     optional: tuple[str, ...] = ()
+    open_world: bool = False
+    idempotent: bool = True
 
     def describe(self) -> Object:
         properties = {
@@ -37,8 +39,8 @@ class Tool:
             "annotations": {
                 "readOnlyHint": True,
                 "destructiveHint": False,
-                "idempotentHint": True,
-                "openWorldHint": False,
+                "idempotentHint": self.idempotent,
+                "openWorldHint": self.open_world,
             },
         }
 
@@ -291,10 +293,13 @@ def run_cli(
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Entry point selecting one of the two offline legal MCP servers."""
+    """Entry point selecting one of the two legal MCP servers."""
     args = sys.argv[1:] if argv is None else list(argv)
     if args in (["-h"], ["--help"]):
-        print("Usage: open-legal-mcp {ok_clemency_ora_mcp|citation_check_mcp} [--check|--version|--help]")
+        print(
+            "Usage: open-legal-mcp {ok_clemency_ora_mcp|citation_check_mcp} "
+            "[--check|--version|--help] [server options]"
+        )
         return
     if args == ["--version"]:
         print(f"open-legal-mcp {VERSION}")
@@ -309,7 +314,8 @@ def main(argv: list[str] | None = None) -> None:
         citation_check_mcp.main(args[1:])
     else:
         print(
-            "Usage: open-legal-mcp {ok_clemency_ora_mcp|citation_check_mcp} [--check|--version|--help]",
+            "Usage: open-legal-mcp {ok_clemency_ora_mcp|citation_check_mcp} "
+            "[--check|--version|--help] [server options]",
             file=sys.stderr,
         )
         raise SystemExit(2)

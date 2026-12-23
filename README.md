@@ -2,7 +2,7 @@
 
 Two local, read-only Python servers share a small stdio transport. Each process exposes only its own tools. Python 3.11 or later is required. Running from source and running the tests require only the standard library.
 
-**General information only. This is not legal advice.** Clemency and public-records information covers Oklahoma only. Neither server assesses individual eligibility, recommends action, files requests, opens links, queries databases, or logs inputs. Use public, nonpersonal inputs only. Your MCP client may retain its own history.
+**General information only. This is not legal advice.** Clemency and public-records information covers Oklahoma only. In default offline mode, neither server accesses the network, assesses individual eligibility, recommends action, files requests, opens links, queries databases, or logs inputs. Optional `--online` mode is available on `citation_check_mcp` only (see [Opt-in online mode](#opt-in-online-mode-citation_check_mcp---online)) and sends queries to external services. Use public, nonpersonal inputs only—never submit client names, privileged facts, or case strategy. Your MCP client may retain its own history.
 
 ## Install and verify
 
@@ -119,7 +119,7 @@ The scope check recognizes explicit state names, territories, federal cues, dott
 ## Citation parsing and abstention
 
 - `parse_legal_citation` takes one `citation` without a caption or pinpoint. It recognizes U.S., F.2d, F.3d, F.4th, P.2d, P.3d, OK, OK CR and O.S. formats. `PARSED` indicates structure only. Inspect `anomalies` for noncanonical forms. Unsupported text yields `ABSTAIN_UNRECOGNIZED_FORMAT`.
-- `verify_citation_against_catalog` takes `citation` and optional `case_name` and `court` strings. Use the exact metadata in the [three-record catalog](src/citation_check_mcp/catalog.json). Each record links to its public source. No outside lookup occurs.
+- `verify_citation_against_catalog` takes `citation` and optional `case_name` and `court` strings. Use the exact metadata in the [three-record catalog](src/citation_check_mcp/catalog.json). Each record links to its public source. No outside lookup occurs in this offline catalog tool.
 
 For standard reporters, unknown court or year fields are null. For Oklahoma neutral citations, volume is the year and page is the decision number. For Oklahoma statutes, volume is the title and the section is separate. Page and court are null. Statutes cannot verify as cases.
 
@@ -133,6 +133,52 @@ For standard reporters, unknown court or year fields are null. For Oklahoma neut
 | `ABSTAIN_CATALOG_UNAVAILABLE` | The server could not read the catalog. |
 
 Verification covers bibliographic metadata only. It does not establish a holding, precedential value or current validity. Review and update the corresponding SHA-256 digest and tests when deliberately replacing a data file.
+
+## Opt-in online mode (`citation_check_mcp --online`)
+
+Offline mode remains the default and behaves identically to prior releases: zero network calls, zero network module imports, and the same two offline tools. `ok_clemency_ora_mcp` stays strictly offline and rejects `--online`.
+
+Pass `--online` to `citation_check_mcp` (or `open-legal-mcp citation_check_mcp --online`) to register two additional read-only tools with `openWorldHint: true`:
+
+```sh
+# Check local catalog, env var presence (never prints values), and Exa budget cap without network calls
+citation_check_mcp --check --online --max-budget-usd 0.05
+
+# Start citation_check_mcp in opt-in online mode
+citation_check_mcp --online --max-budget-usd 0.05
+```
+
+### Privacy warning for online mode
+
+When `--online` is enabled, tool inputs leave your machine:
+
+- `verify_citation_online` sends submitted citations to **CourtListener** (Free Law Project). CourtListener's Citation Lookup API documentation states that submitted lookup text is not retained after processing, though errors and general API usage metadata may be logged; CourtListener is not a consumer reporting agency under the FCRA.
+- `search_public_legal_web` sends submitted queries to **Exa**. Exa's Terms of Service permit retaining and using submitted queries.
+
+**Never submit client names, confidential or privileged facts, or case strategy** to either online tool. Use public legal citations and public research queries only.
+
+### Credentials and budget cap
+
+- Credentials are read from environment variables only (never CLI flags or tool arguments):
+  - `COURTLISTENER_API_TOKEN` for `verify_citation_online` (`Authorization: Token <token>`)
+  - `EXA_API_KEY` for `search_public_legal_web` (`x-api-key`)
+- `search_public_legal_web` is **fail-closed on spend**: it refuses to send any request unless `--max-budget-usd <USD>` is set at server startup. **The `--max-budget-usd` cap is tracked per server process and starts again after every server restart.** Estimated cost is reserved before each request (reconciled upward if Exa reports a higher `costDollars.total`), timeouts or broken replies remain counted as spent, and zero automatic retries occur. Estimates use Exa's published search pricing as of `2026-12-23` (`https://docs.exa.ai/reference/pricing.md`).
+
+### Online tools and statuses
+
+| Tool | Source | Purpose & verification boundary |
+| --- | --- | --- |
+| `verify_citation_online` | CourtListener Citation Lookup API v4 (`www.courtlistener.com`) | Checks one case citation (`citation`, optional `case_name`, optional `court`). **Only this tool can return `verified: true` (`VERIFIED_COURTLISTENER`).** Confirms case existence in CourtListener only—never holding, precedential value, or current validity. |
+| `search_public_legal_web` | Exa `/search` (`api.exa.ai`) | Searches public legal web pages (`query`, optional `num_results` `1`–`10`, optional `search_type` `auto`/`fast`/`lite`/`instant`). **Always returns `verified: false` (`FOUND_NOT_VERIFIED`, labeled "found, not verified")** and never verifies a citation. |
+
+Key rules for `verify_citation_online`:
+
+- **One citation per call**: if text input yields more than one citation, returns `MULTIPLE_CITATIONS` (`verified: false`) and lists them without verifying any.
+- **Case-name checking**: if `case_name` is supplied and does not match CourtListener's case name(s), returns `CASE_NAME_MISMATCH` (`verified: false`) and returns CourtListener's case name. If `case_name` is omitted, the result notes that only the citation was matched and the name was not checked.
+- **No court guessing**: `court` is returned only when present in CourtListener's reply (`null` otherwise). If you supply `court` and CourtListener's reply did not include one—or the supplied court is too general to identify one specific court (for example `"Court"`, `"Oklahoma"`, or `"Court of Appeals"`)—`court_checked` is `false` and the note states it was not checked; if specific and conflicting, returns `COURT_MISMATCH` (`verified: false`).
+- **Status semantics**: `NOT_FOUND` means not found in CourtListener and never proves a case does not exist. Distinct statuses cover `UNSUPPORTED_STATUTE`, `AMBIGUOUS_MULTIPLE_MATCHES`, `UNRECOGNIZED_FORMAT`, `RATE_LIMITED`, `AUTH_ERROR`, `SERVICE_UNAVAILABLE`, and `UNCONFIGURED_MISSING_TOKEN`. CourtListener's default free authenticated tier allows 5 requests/min, 50/hr, and 125/day (plus 60 valid citations/min on Citation Lookup).
+
+Key statuses for `search_public_legal_web`: `FOUND_NOT_VERIFIED` (`verified: false`), `NOT_FOUND` (does not prove absence), `BUDGET_NOT_CONFIGURED`, `BUDGET_EXCEEDED`, `OUT_OF_CREDITS` (HTTP 402), `AUTH_ERROR` (HTTP 401/403), `RATE_LIMITED` (HTTP 429), `SERVICE_UNAVAILABLE`, `UNCONFIGURED_MISSING_KEY`, and `INVALID_PARAMETER`.
 
 ## Distribution, licensing, and tests
 
