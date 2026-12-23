@@ -41,8 +41,8 @@ jobs:
             echo "Refusing to publish: tagged commit $SHA is not an ancestor of origin/main" >&2
             exit 1
           }
-          ci_run_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&status=completed" \
-            --jq '[.workflow_runs[] | select(.head_sha == "'"$SHA"'" and .conclusion == "success")] | .[0].id // empty')
+          ci_run_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&event=push&status=completed" \
+            --jq '[.workflow_runs[] | select(.head_sha == "'"$SHA"'" and .head_branch == "main" and .event == "push" and .conclusion == "success")] | .[0].id // empty')
           if [[ ! "$ci_run_id" =~ ^[0-9]+$ ]]; then
             echo "Refusing to publish: no passing CI run (ci.yml) on main for commit $SHA" >&2
             exit 1

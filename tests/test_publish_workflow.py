@@ -19,6 +19,8 @@ class PublishWorkflowContractTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", text)
         self.assertIn("git merge-base --is-ancestor", text)
         self.assertIn("workflows/ci.yml/runs", text)
+        self.assertIn("event=push", text)
+        self.assertIn('.event == "push"', text)
         self.assertIn("github.repository == 'ParaProServices/open-legal-mcp'", text)
         self.assertIn("github.ref_type == 'tag'", text)
         self.assertIn("github.run_attempt == 1", text)
