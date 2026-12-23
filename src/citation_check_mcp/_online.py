@@ -560,6 +560,20 @@ _COURT_WORD_ABBREVS = {
     "11th": "eleventh",
 }
 
+_NUMBERED_CIRCUITS = (
+    (1, "first"),
+    (2, "second"),
+    (3, "third"),
+    (4, "fourth"),
+    (5, "fifth"),
+    (6, "sixth"),
+    (7, "seventh"),
+    (8, "eighth"),
+    (9, "ninth"),
+    (10, "tenth"),
+    (11, "eleventh"),
+)
+
 _COURT_ALIASES = {
     "scotus": "supreme court of the us",
     "u s supreme court": "supreme court of the us",
@@ -572,11 +586,30 @@ _COURT_ALIASES = {
     "oklahoma court of criminal appeals": "oklahoma court of criminal appeals",
     "court of criminal appeals of oklahoma": "oklahoma court of criminal appeals",
     "federal circuit": "us court of appeals for the federal circuit",
+    "us federal circuit": "us court of appeals for the federal circuit",
+    "court of appeals for the federal circuit": "us court of appeals for the federal circuit",
     "us court of appeals for the federal circuit": "us court of appeals for the federal circuit",
+    "cafc": "us court of appeals for the federal circuit",
     "dc circuit": "us court of appeals for the dc circuit",
+    "d c circuit": "us court of appeals for the dc circuit",
+    "district of columbia circuit": "us court of appeals for the dc circuit",
+    "us dc circuit": "us court of appeals for the dc circuit",
+    "us d c circuit": "us court of appeals for the dc circuit",
+    "court of appeals for the dc circuit": "us court of appeals for the dc circuit",
+    "court of appeals for the d c circuit": "us court of appeals for the dc circuit",
+    "court of appeals for the district of columbia circuit": "us court of appeals for the dc circuit",
     "us court of appeals for the dc circuit": "us court of appeals for the dc circuit",
+    "us court of appeals for the d c circuit": "us court of appeals for the dc circuit",
     "us court of appeals for the district of columbia circuit": "us court of appeals for the dc circuit",
+    "cadc": "us court of appeals for the dc circuit",
 }
+for _circuit_num, _circuit_word in _NUMBERED_CIRCUITS:
+    _canonical_circuit = f"us court of appeals for the {_circuit_word} circuit"
+    _COURT_ALIASES[f"{_circuit_word} circuit"] = _canonical_circuit
+    _COURT_ALIASES[f"us {_circuit_word} circuit"] = _canonical_circuit
+    _COURT_ALIASES[f"court of appeals for the {_circuit_word} circuit"] = _canonical_circuit
+    _COURT_ALIASES[f"us court of appeals for the {_circuit_word} circuit"] = _canonical_circuit
+    _COURT_ALIASES[f"ca{_circuit_num}"] = _canonical_circuit
 
 _SPECIFIC_CANONICAL_COURTS = frozenset(_COURT_ALIASES.values())
 

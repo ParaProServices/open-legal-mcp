@@ -476,6 +476,82 @@ class CourtListenerVerificationTests(unittest.TestCase):
         self.assertEqual(wrong["status"], "COURT_MISMATCH")
         self.assertIs(wrong["verified"], False)
 
+    def test_numbered_federal_and_dc_circuits_match_and_distinct_circuits_mismatch(self):
+        numbered = (
+            (1, "First", ("First Circuit", "1st Cir.", "1st Circuit", "U.S. 1st Cir.", "ca1")),
+            (2, "Second", ("Second Circuit", "2d Cir.", "2nd Cir.", "ca2")),
+            (3, "Third", ("Third Circuit", "3d Cir.", "3rd Cir.", "ca3")),
+            (4, "Fourth", ("Fourth Circuit", "4th Cir.", "ca4")),
+            (5, "Fifth", ("Fifth Circuit", "5th Cir.", "ca5")),
+            (6, "Sixth", ("Sixth Circuit", "6th Cir.", "ca6")),
+            (7, "Seventh", ("Seventh Circuit", "7th Cir.", "ca7")),
+            (8, "Eighth", ("Eighth Circuit", "8th Cir.", "ca8")),
+            (9, "Ninth", ("Ninth Circuit", "9th Cir.", "ca9")),
+            (10, "Tenth", ("Tenth Circuit", "10th Cir.", "10th Circuit", "U.S. 10th Cir.", "ca10")),
+            (11, "Eleventh", ("Eleventh Circuit", "11th Cir.", "ca11")),
+        )
+        for _num, word, forms in numbered:
+            for returned in (
+                f"Court of Appeals for the {word} Circuit",
+                f"United States Court of Appeals for the {word} Circuit",
+            ):
+                cluster = {
+                    "case_name": "United States v. Smith",
+                    "court": returned,
+                    "date_filed": "2024-01-15",
+                }
+                verify, _, _ = _make_tools(
+                    lambda *a, _cl=cluster: self._cl_ok([_cl], citation="100 F.4th 1")
+                )
+                for supplied in forms:
+                    with self.subTest(supplied=supplied, returned=returned):
+                        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                            res = verify("100 F.4th 1", case_name="United States v. Smith", court=supplied)
+                        self.assertEqual(res["status"], "VERIFIED_COURTLISTENER")
+                        self.assertIs(res["verified"], True)
+                        self.assertIs(res["court_checked"], True)
+
+        # Federal and D.C. Circuits match both with and without the "United States" prefix.
+        special_cases = (
+            ("Federal Circuit", "Court of Appeals for the Federal Circuit"),
+            ("Fed. Cir.", "United States Court of Appeals for the Federal Circuit"),
+            ("cafc", "Court of Appeals for the Federal Circuit"),
+            ("D.C. Circuit", "Court of Appeals for the District of Columbia Circuit"),
+            ("DC Circuit", "United States Court of Appeals for the D.C. Circuit"),
+            ("cadc", "Court of Appeals for the D.C. Circuit"),
+        )
+        for supplied, returned in special_cases:
+            with self.subTest(supplied=supplied, returned=returned):
+                cluster = {"case_name": "United States v. Smith", "court": returned}
+                verify, _, _ = _make_tools(
+                    lambda *a, _cl=cluster: self._cl_ok([_cl], citation="100 F.4th 1")
+                )
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res = verify("100 F.4th 1", case_name="United States v. Smith", court=supplied)
+                self.assertEqual(res["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res["court_checked"], True)
+
+        # Two different circuits must never match.
+        mismatches = (
+            ("Tenth Circuit", "Court of Appeals for the Ninth Circuit"),
+            ("First Circuit", "Court of Appeals for the Eleventh Circuit"),
+            ("10th Cir.", "United States Court of Appeals for the Fifth Circuit"),
+            ("Tenth Circuit", "Court of Appeals for the Federal Circuit"),
+            ("Tenth Circuit", "Court of Appeals for the District of Columbia Circuit"),
+            ("Federal Circuit", "Court of Appeals for the District of Columbia Circuit"),
+        )
+        for supplied, returned in mismatches:
+            with self.subTest(mismatch_supplied=supplied, mismatch_returned=returned):
+                cluster = {"case_name": "United States v. Smith", "court": returned}
+                verify, _, _ = _make_tools(
+                    lambda *a, _cl=cluster: self._cl_ok([_cl], citation="100 F.4th 1")
+                )
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res = verify("100 F.4th 1", case_name="United States v. Smith", court=supplied)
+                self.assertEqual(res["status"], "COURT_MISMATCH")
+                self.assertIs(res["verified"], False)
+                self.assertIs(res["court_checked"], True)
+
     def test_multiple_citations_in_text_returns_multiple_citations_never_verifies(self):
         multi_reply = HttpResponse(
             status=200,
