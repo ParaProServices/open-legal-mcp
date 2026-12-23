@@ -1,0 +1,182 @@
+name: Publish to PyPI (Trusted Publishing)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: open-legal-mcp-pypi-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  build:
+    if: github.repository == 'ParaProServices/open-legal-mcp' && github.ref_type == 'tag' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify tagged commit is on main and passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          git merge-base --is-ancestor "$SHA" origin/main || {
+            echo "Refusing to publish: tagged commit $SHA is not an ancestor of origin/main" >&2
+            exit 1
+          }
+          ci_run_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&status=completed" \
+            --jq '[.workflow_runs[] | select(.head_sha == "'"$SHA"'" and .conclusion == "success")] | .[0].id // empty')
+          if [[ ! "$ci_run_id" =~ ^[0-9]+$ ]]; then
+            echo "Refusing to publish: no passing CI run (ci.yml) on main for commit $SHA" >&2
+            exit 1
+          fi
+          echo "OK: commit $SHA is on origin/main and passed ci.yml (run $ci_run_id)"
+
+      - name: Install build and validation tools
+        run: python -m pip install --no-cache-dir build==1.4.2 twine==6.2.0
+
+      - name: Verify release tag matches pyproject.toml, legal_stdio.VERSION, and server manifests
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import ast, json, os, pathlib, re, sys, tomllib
+
+          tag = os.environ["TAG"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+((a|b|rc)\d+)?", tag):
+              sys.exit(f"Invalid release tag format: {tag!r}")
+          expected_version = tag[1:]
+
+          pp = pathlib.Path("pyproject.toml")
+          proj = tomllib.loads(pp.read_text(encoding="utf-8"))["project"]
+          if proj["name"] != "open-legal-mcp":
+              sys.exit(f"{pp}: expected name 'open-legal-mcp', got {proj['name']!r}")
+          if proj["version"] != expected_version:
+              sys.exit(
+                  f"{pp}: version {proj['version']!r} != tag version {expected_version!r}"
+              )
+
+          version_path = pathlib.Path("src/legal_stdio.py")
+          tree = ast.parse(version_path.read_text(encoding="utf-8"))
+          found_version = None
+          for node in tree.body:
+              if isinstance(node, ast.Assign) and any(
+                  isinstance(t, ast.Name) and t.id == "VERSION" for t in node.targets
+              ):
+                  found_version = ast.literal_eval(node.value)
+          if found_version != expected_version:
+              sys.exit(
+                  f"{version_path}: VERSION={found_version!r} != {expected_version!r}"
+              )
+
+          for manifest_name in ("server-ok-ora.json", "server-citation-check.json"):
+              manifest = json.loads(
+                  pathlib.Path(manifest_name).read_text(encoding="utf-8")
+              )
+              if manifest.get("version") != expected_version:
+                  sys.exit(
+                      f"{manifest_name}: version {manifest.get('version')!r} != {expected_version!r}"
+                  )
+              pkgs = manifest.get("packages", [])
+              if not pkgs:
+                  sys.exit(f"{manifest_name}: missing packages array")
+              for pkg_entry in pkgs:
+                  if pkg_entry.get("identifier") != "open-legal-mcp":
+                      sys.exit(
+                          f"{manifest_name}: unexpected package identifier {pkg_entry.get('identifier')!r}"
+                      )
+                  if pkg_entry.get("version") != expected_version:
+                      sys.exit(
+                          f"{manifest_name}: package version {pkg_entry.get('version')!r} != {expected_version!r}"
+                      )
+
+          print(
+              f"OK: pyproject.toml, src/legal_stdio.py, server-ok-ora.json, and "
+              f"server-citation-check.json match tag {tag} (version {expected_version})"
+          )
+          PY
+
+      - name: Build and offline-smoke open-legal-mcp
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          VERSION="${TAG#v}"
+          mkdir -p dist/open-legal-mcp
+          python -m build --wheel --sdist --outdir dist/open-legal-mcp .
+          whl_count=$(find dist/open-legal-mcp -maxdepth 1 -name '*.whl' | wc -l)
+          tgz_count=$(find dist/open-legal-mcp -maxdepth 1 -name '*.tar.gz' | wc -l)
+          if [ "$whl_count" -ne 1 ] || [ "$tgz_count" -ne 1 ]; then
+            echo "Expected 1 wheel and 1 sdist for open-legal-mcp, got whl=${whl_count} tar.gz=${tgz_count}" >&2
+            exit 1
+          fi
+          python -m twine check --strict dist/open-legal-mcp/*.whl dist/open-legal-mcp/*.tar.gz
+
+          python -m venv "$RUNNER_TEMP/smoke-venv"
+          "$RUNNER_TEMP/smoke-venv/bin/python" -I -m pip --isolated --disable-pip-version-check \
+            install --no-index --no-cache-dir --only-binary=:all: --find-links dist/open-legal-mcp \
+            "open-legal-mcp==$VERSION"
+          "$RUNNER_TEMP/smoke-venv/bin/python" -I -m pip check
+          test "$("$RUNNER_TEMP/smoke-venv/bin/open-legal-mcp" --version)" = "open-legal-mcp $VERSION"
+          test "$("$RUNNER_TEMP/smoke-venv/bin/ok_clemency_ora_mcp" --version)" = "ok_clemency_ora_mcp $VERSION"
+          test "$("$RUNNER_TEMP/smoke-venv/bin/citation_check_mcp" --version)" = "citation_check_mcp $VERSION"
+          "$RUNNER_TEMP/smoke-venv/bin/ok_clemency_ora_mcp" --check
+          "$RUNNER_TEMP/smoke-venv/bin/citation_check_mcp" --check
+
+          (cd dist && find open-legal-mcp -maxdepth 1 \( -name '*.whl' -o -name '*.tar.gz' \) -print | sort | xargs sha256sum > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Upload built distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-dists
+          path: dist/
+          if-no-files-found: error
+
+  # Single publishing job: GITHUB_RUN_ATTEMPT == 1 refuses re-runs of write jobs and PyPI
+  # filenames are immutable. Do NOT re-run a failed publish workflow — bump the version on
+  # main, wait for CI, tag the new version, and publish at the new version.
+  publish-pypi:
+    needs: build
+    if: github.repository == 'ParaProServices/open-legal-mcp' && github.ref_type == 'tag' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Refuse re-run of publish job
+        run: test "$GITHUB_RUN_ATTEMPT" = 1
+
+      - name: Download built distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-dists
+          path: dist
+
+      - name: Verify artifact checksums before upload
+        run: |
+          cd dist
+          test "$(wc -l < SHA256SUMS)" -eq 2
+          sha256sum -c SHA256SUMS
+
+      - name: Publish open-legal-mcp to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          packages-dir: dist/open-legal-mcp/
