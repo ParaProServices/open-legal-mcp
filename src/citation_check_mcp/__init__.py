@@ -3,9 +3,10 @@
 import hashlib
 import json
 import re
+import sys
 from importlib.resources import files
 
-from legal_stdio import Object, Session, Tool, run_cli
+from legal_stdio import VERSION, Object, Session, Tool, run_cli, serve
 
 NOTICE = (
     "Citation format and local metadata only, not legal advice. "
@@ -201,5 +202,95 @@ def check_catalog() -> tuple[bool, str]:
     return True, f"catalog.json ({CATALOG_SIZE} records) sha256 verified"
 
 
+def _usage(stream=None) -> None:
+    print(
+        f"Usage: {__name__} [--check | --version | --help] "
+        "[--online [--max-budget-usd <USD>]]",
+        file=stream,
+    )
+
+
+def _parse_cli_args(argv: list[str]) -> tuple[bool, bool, str | None]:
+    """Parse opt-in --online flags for citation_check_mcp without importing _online."""
+    online = False
+    check = False
+    budget_raw: str | None = None
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--online":
+            online = True
+        elif arg == "--check":
+            check = True
+        elif arg == "--max-budget-usd":
+            if i + 1 >= len(argv):
+                raise ValueError("--max-budget-usd requires a value")
+            budget_raw = argv[i + 1]
+            i += 1
+        elif arg.startswith("--max-budget-usd="):
+            budget_raw = arg.split("=", 1)[1]
+        else:
+            raise ValueError(f"Unknown option: {arg}")
+        i += 1
+    if budget_raw is not None and not online:
+        raise ValueError("--max-budget-usd requires --online")
+    return online, check, budget_raw
+
+
 def main(argv: list[str] | None = None) -> None:
-    run_cli(Session(__name__, NOTICE, TOOLS), check_catalog, argv)
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args in (["-h"], ["--help"]):
+        _usage()
+        print(
+            "Runs the offline read-only MCP server over stdio by default. "
+            "Pass --online to enable opt-in CourtListener verification and "
+            "Exa web search (pass --max-budget-usd <USD> for Exa; per-process cap resets on restart)."
+        )
+        return
+    if not args or args in (["--version"], ["--check"]):
+        run_cli(Session(__name__, NOTICE, TOOLS), check_catalog, args)
+        return
+
+    try:
+        online, check, budget_raw = _parse_cli_args(args)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        _usage(sys.stderr)
+        raise SystemExit(2)
+
+    if not online:
+        _usage(sys.stderr)
+        raise SystemExit(2)
+
+    # Lazy import only when explicitly opted into --online.
+    from citation_check_mcp import _online
+
+    max_budget = None
+    if budget_raw is not None:
+        try:
+            max_budget = _online.parse_budget_usd(budget_raw)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            _usage(sys.stderr)
+            raise SystemExit(2)
+
+    online_tools, _guard = _online.build_online_tools(max_budget_usd=max_budget)
+    session = Session(__name__, _online.ONLINE_NOTICE, [*TOOLS, *online_tools])
+    if check:
+        ok, detail = check_catalog()
+        tool_names = ", ".join(session.tools)
+        online_detail = _online.format_online_check(max_budget)
+        print(
+            f"{session.name} {VERSION} | tools: {tool_names} | "
+            f"data: {'OK' if ok else 'FAIL'} ({detail}) | {online_detail}"
+        )
+        if not ok:
+            raise SystemExit(1)
+        return
+    if sys.stdin.isatty():
+        print(
+            "MCP stdio server (online mode); waiting for a client. "
+            "Run with --check --online to verify readiness without network calls.",
+            file=sys.stderr,
+        )
+    serve(session)

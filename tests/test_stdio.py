@@ -312,7 +312,7 @@ class StdioTests(unittest.TestCase):
         import ast
         from pathlib import Path
 
-        allowed = {
+        offline_allowed = {
             "collections.abc",
             "dataclasses",
             "hashlib",
@@ -326,8 +326,22 @@ class StdioTests(unittest.TestCase):
             "ok_clemency_ora_mcp",
             "citation_check_mcp",
         }
+        online_allowed = offline_allowed | {
+            "__future__",
+            "decimal",
+            "gzip",
+            "http.client",
+            "ipaddress",
+            "math",
+            "os",
+            "socket",
+            "ssl",
+            "zlib",
+        }
         src_root = Path(__file__).resolve().parents[1] / "src"
         for py in src_root.rglob("*.py"):
+            is_online_mod = py.name == "_online.py" and py.parent.name == "citation_check_mcp"
+            allowed = online_allowed if is_online_mod else offline_allowed
             tree = ast.parse(py.read_text("utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
