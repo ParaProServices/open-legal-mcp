@@ -560,6 +560,42 @@ _COURT_WORD_ABBREVS = {
     "11th": "eleventh",
 }
 
+_CIRCUIT_IDS = frozenset(
+    {
+        "first",
+        "second",
+        "third",
+        "fourth",
+        "fifth",
+        "sixth",
+        "seventh",
+        "eighth",
+        "ninth",
+        "tenth",
+        "eleventh",
+        "federal",
+        "dc",
+    }
+)
+_CIRCUIT_CODE_ALIASES = {
+    "ca1": "first",
+    "ca2": "second",
+    "ca3": "third",
+    "ca4": "fourth",
+    "ca5": "fifth",
+    "ca6": "sixth",
+    "ca7": "seventh",
+    "ca8": "eighth",
+    "ca9": "ninth",
+    "ca10": "tenth",
+    "ca11": "eleventh",
+    "cafc": "federal",
+    "cadc": "dc",
+}
+_CIRCUIT_ALLOWED_OTHER_WORDS = frozenset({"circuit", "court", "appeals", "of", "for", "the", "us"})
+_CIRCUIT_DC_RE = re.compile(r"\b(?:district of columbia|d c)\b")
+_CIRCUIT_US_RE = re.compile(r"\bu s\b")
+
 _COURT_ALIASES = {
     "scotus": "supreme court of the us",
     "u s supreme court": "supreme court of the us",
@@ -571,14 +607,11 @@ _COURT_ALIASES = {
     "oklahoma criminal appeals": "oklahoma court of criminal appeals",
     "oklahoma court of criminal appeals": "oklahoma court of criminal appeals",
     "court of criminal appeals of oklahoma": "oklahoma court of criminal appeals",
-    "federal circuit": "us court of appeals for the federal circuit",
-    "us court of appeals for the federal circuit": "us court of appeals for the federal circuit",
-    "dc circuit": "us court of appeals for the dc circuit",
-    "us court of appeals for the dc circuit": "us court of appeals for the dc circuit",
-    "us court of appeals for the district of columbia circuit": "us court of appeals for the dc circuit",
 }
 
-_SPECIFIC_CANONICAL_COURTS = frozenset(_COURT_ALIASES.values())
+_SPECIFIC_CANONICAL_COURTS = frozenset(_COURT_ALIASES.values()) | frozenset(
+    f"us court of appeals for the {cid} circuit" for cid in _CIRCUIT_IDS
+)
 
 _GENERIC_COURT_WORDS = frozenset(
     {
@@ -613,6 +646,24 @@ _GENERIC_COURT_WORDS = frozenset(
 )
 
 
+def _canonicalize_us_circuit(expanded: str) -> str | None:
+    """Recognize a U.S. Court of Appeals circuit by its words or CourtListener ID."""
+    if expanded in _CIRCUIT_CODE_ALIASES:
+        return f"us court of appeals for the {_CIRCUIT_CODE_ALIASES[expanded]} circuit"
+    normalized = _CIRCUIT_DC_RE.sub("dc", expanded)
+    normalized = _CIRCUIT_US_RE.sub("us", normalized)
+    words = normalized.split()
+    if "circuit" not in words:
+        return None
+    circuit_ids = [word for word in words if word in _CIRCUIT_IDS]
+    if len(circuit_ids) != 1:
+        return None
+    other_words = [word for word in words if word != circuit_ids[0]]
+    if any(word not in _CIRCUIT_ALLOWED_OTHER_WORDS for word in other_words):
+        return None
+    return f"us court of appeals for the {circuit_ids[0]} circuit"
+
+
 def _normalize_court(raw: str) -> str:
     text = _normalize_caption_text(raw)
     if not text:
@@ -620,7 +671,12 @@ def _normalize_court(raw: str) -> str:
     if text in _COURT_ALIASES:
         return _COURT_ALIASES[text]
     expanded = " ".join(_COURT_WORD_ABBREVS.get(tok, tok) for tok in text.split())
-    return _COURT_ALIASES.get(expanded, expanded)
+    if expanded in _COURT_ALIASES:
+        return _COURT_ALIASES[expanded]
+    circuit = _canonicalize_us_circuit(expanded)
+    if circuit is not None:
+        return circuit
+    return expanded
 
 
 def _is_too_general_court(raw: str) -> bool:
