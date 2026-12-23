@@ -367,6 +367,13 @@ class CourtListenerVerificationTests(unittest.TestCase):
             ("576 U.S. 644", "Smith v. Hodges", "Obergefell v. Hodges"),
             ("2024 OK CR 10", "State v. Jones", "State of Oklahoma v. Smith"),
             ("2024 OK CR 10", "State of Texas v. Smith", "State of Oklahoma v. Smith"),
+            # Government party must never match a company, city, or agency sharing leading words.
+            ("576 U.S. 644", "Johnson v. United States", "Johnson v. United States Steel Corp."),
+            ("576 U.S. 644", "United States v. Smith", "United States Fidelity & Guaranty Co. v. Smith"),
+            ("2024 OK 10", "Smith v. Oklahoma", "Smith v. Oklahoma City"),
+            ("576 U.S. 644", "Smith v. Texas", "Smith v. Texas Instruments, Inc."),
+            ("576 U.S. 644", "Smith v. California", "Smith v. California Coastal Commission"),
+            ("2024 OK 10", "Smith v. State", "Smith v. State Farm Insurance Co."),
         ]
         for cit, bad_name, real_name in mismatches:
             with self.subTest(bad_name=bad_name, real_name=real_name):
@@ -375,7 +382,9 @@ class CourtListenerVerificationTests(unittest.TestCase):
                     "date_filed": "2015-06-26",
                     "absolute_url": "/opinion/2812209/obergefell-v-hodges/",
                 }
-                verify, _, _ = _make_tools(lambda *a: self._cl_ok([cluster], citation=cit))
+                verify, _, _ = _make_tools(
+                    lambda *a, _cl=cluster, _c=cit: self._cl_ok([_cl], citation=_c)
+                )
                 with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
                     res = verify(cit, case_name=bad_name)
                 self.assertEqual(res["status"], "CASE_NAME_MISMATCH")
@@ -383,6 +392,24 @@ class CourtListenerVerificationTests(unittest.TestCase):
                 self.assertIs(res["case_name_checked"], True)
                 self.assertIs(res["case_name_matched"], False)
                 self.assertEqual(res["courtlistener_case_name"], real_name)
+
+    def test_smith_v_state_matches_state_of_oklahoma_and_short_person_names_match(self):
+        matches = [
+            ("2024 OK CR 10", "Smith v. State", "Smith v. State of Oklahoma"),
+            ("2024 OK CR 10", "Smith v. Oklahoma", "Smith v. State of Oklahoma"),
+            ("576 U.S. 644", "Obergefell v. Hodges", "James Obergefell v. Richard Hodges"),
+        ]
+        for cit, supplied, real_name in matches:
+            with self.subTest(supplied=supplied, real_name=real_name):
+                cluster = {"case_name": real_name, "date_filed": "2024-01-01"}
+                verify, _, _ = _make_tools(
+                    lambda *a, _cl=cluster, _c=cit: self._cl_ok([_cl], citation=_c)
+                )
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res = verify(cit, case_name=supplied)
+                self.assertEqual(res["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res["verified"], True)
+                self.assertIs(res["case_name_checked"], True)
 
     def test_omitted_case_name_states_name_not_checked_and_court_never_guessed(self):
         cluster = {
@@ -420,6 +447,34 @@ class CourtListenerVerificationTests(unittest.TestCase):
         self.assertEqual(bad["status"], "COURT_MISMATCH")
         self.assertIs(bad["verified"], False)
         self.assertEqual(bad["court"], "Supreme Court of the United States")
+
+    def test_generic_court_names_set_court_checked_false_and_note_unchecked(self):
+        ok_cca_cluster = {
+            "case_name": "State of Oklahoma v. Smith",
+            "court": "Oklahoma Court of Criminal Appeals",
+            "date_filed": "2024-04-01",
+            "absolute_url": "/opinion/12345/state-v-smith/",
+        }
+        verify, _, _ = _make_tools(lambda *a: self._cl_ok([ok_cca_cluster], citation="2024 OK CR 10"))
+        for generic in ("Court", "Circuit", "Oklahoma", "Court of Appeals", "Supreme Court", "District Court"):
+            with self.subTest(generic_court=generic):
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res = verify("2024 OK CR 10", case_name="State v. Smith", court=generic)
+                self.assertEqual(res["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res["verified"], True)
+                self.assertIs(res["court_checked"], False)
+                self.assertEqual(res["court"], "Oklahoma Court of Criminal Appeals")
+                self.assertIn("too general", res["note"])
+                self.assertIn("not checked", res["note"])
+
+        # Specific matching alias still checks and verifies; specific wrong court still mismatches.
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            exact = verify("2024 OK CR 10", case_name="State v. Smith", court="Okla. Crim. App.")
+            wrong = verify("2024 OK CR 10", case_name="State v. Smith", court="Oklahoma Supreme Court")
+        self.assertEqual(exact["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(exact["court_checked"], True)
+        self.assertEqual(wrong["status"], "COURT_MISMATCH")
+        self.assertIs(wrong["verified"], False)
 
     def test_multiple_citations_in_text_returns_multiple_citations_never_verifies(self):
         multi_reply = HttpResponse(

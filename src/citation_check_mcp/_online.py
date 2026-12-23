@@ -368,17 +368,100 @@ def _normalize_caption_text(raw: str) -> str:
     return text
 
 
-def _extract_gov_jurisdiction(side: str) -> tuple[str | None, str | None]:
-    """Parse 'state of oklahoma' -> ('state', 'oklahoma'); 'state' -> ('state', None)."""
+_US_STATE_NAMES = frozenset(
+    {
+        "alabama",
+        "alaska",
+        "arizona",
+        "arkansas",
+        "california",
+        "colorado",
+        "connecticut",
+        "delaware",
+        "district of columbia",
+        "dc",
+        "florida",
+        "georgia",
+        "hawaii",
+        "idaho",
+        "illinois",
+        "indiana",
+        "iowa",
+        "kansas",
+        "kentucky",
+        "louisiana",
+        "maine",
+        "maryland",
+        "massachusetts",
+        "michigan",
+        "minnesota",
+        "mississippi",
+        "missouri",
+        "montana",
+        "nebraska",
+        "nevada",
+        "new hampshire",
+        "new jersey",
+        "new mexico",
+        "new york",
+        "north carolina",
+        "north dakota",
+        "ohio",
+        "oklahoma",
+        "oregon",
+        "pennsylvania",
+        "puerto rico",
+        "rhode island",
+        "south carolina",
+        "south dakota",
+        "tennessee",
+        "texas",
+        "utah",
+        "vermont",
+        "virginia",
+        "washington",
+        "west virginia",
+        "wisconsin",
+        "wyoming",
+        "guam",
+        "virgin islands",
+        "american samoa",
+        "northern mariana islands",
+    }
+)
+
+
+def _classify_gov_party(side: str) -> tuple[str, str | None] | None:
+    """Return a canonical government-party tag when `side` names only a sovereign/government.
+
+    Examples:
+      'us' -> ('us', None)
+      'state' / 'people' / 'commonwealth' -> ('generic_state', 'state' | ...)
+      'state of oklahoma' / 'oklahoma' -> ('state', 'oklahoma')
+      'us steel corp' / 'oklahoma city' / 'state farm ins co' -> None
+    """
+    s = side.removeprefix("the ").strip()
+    if not s:
+        return None
+    if s == "us":
+        return ("us", None)
+    if s in _US_STATE_NAMES:
+        canonical = "district of columbia" if s == "dc" else s
+        return ("state", canonical)
     m = re.fullmatch(
-        r"(?:the )?(state|people|commonwealth)(?: of(?: the state of)? (.+))?",
-        side,
+        r"(state|people|commonwealth)(?: of(?: the (?:state|commonwealth) of)? (.+))?",
+        s,
     )
     if not m:
-        return None, None
+        return None
     kind = m.group(1)
-    qual = (m.group(2) or "").strip() or None
-    return kind, qual
+    qual = (m.group(2) or "").strip()
+    if not qual:
+        return ("generic_state", kind)
+    if qual in _US_STATE_NAMES:
+        canonical = "district of columbia" if qual == "dc" else qual
+        return ("state", canonical)
+    return None
 
 
 def _side_tokens(side: str) -> set[str]:
@@ -397,15 +480,22 @@ def _side_tokens(side: str) -> set[str]:
 def _party_side_matches(a: str, b: str) -> bool:
     if a == b:
         return True
-    kind_a, qual_a = _extract_gov_jurisdiction(a)
-    kind_b, qual_b = _extract_gov_jurisdiction(b)
-    if kind_a and kind_b:
-        if kind_a != kind_b:
+    gov_a = _classify_gov_party(a)
+    gov_b = _classify_gov_party(b)
+    if gov_a is not None or gov_b is not None:
+        # When either side is a government name, never use token-subset matching
+        # (prevents 'United States' matching 'United States Steel Corp.' or 'State' matching 'State Farm').
+        if gov_a is None or gov_b is None:
             return False
-        # Both named explicit jurisdictions (e.g. 'state of texas' vs 'state of oklahoma'): must agree.
-        if qual_a and qual_b:
-            return _side_tokens(qual_a) == _side_tokens(qual_b)
-        # One side is bare 'state'/'people'/'commonwealth' and the other names the state: normal variation.
+        kind_a, qual_a = gov_a
+        kind_b, qual_b = gov_b
+        if kind_a == "us" or kind_b == "us":
+            return kind_a == "us" and kind_b == "us"
+        if kind_a == "state" and kind_b == "state":
+            return qual_a == qual_b
+        if kind_a == "generic_state" and kind_b == "generic_state":
+            return qual_a == qual_b
+        # One side is bare 'state'/'people'/'commonwealth' and the other is a specific state.
         return True
 
     toks_a = _side_tokens(a)
@@ -445,21 +535,105 @@ def _case_names_match(supplied: str, candidate_names: list[str]) -> bool:
     return False
 
 
+_COURT_WORD_ABBREVS = {
+    "ct": "court",
+    "app": "appeals",
+    "crim": "criminal",
+    "civ": "civil",
+    "sup": "supreme",
+    "dist": "district",
+    "cir": "circuit",
+    "okla": "oklahoma",
+    "fed": "federal",
+    "1st": "first",
+    "2d": "second",
+    "2nd": "second",
+    "3d": "third",
+    "3rd": "third",
+    "4th": "fourth",
+    "5th": "fifth",
+    "6th": "sixth",
+    "7th": "seventh",
+    "8th": "eighth",
+    "9th": "ninth",
+    "10th": "tenth",
+    "11th": "eleventh",
+}
+
 _COURT_ALIASES = {
     "scotus": "supreme court of the us",
     "u s supreme court": "supreme court of the us",
     "us supreme court": "supreme court of the us",
     "supreme court of the us": "supreme court of the us",
-    "okla": "oklahoma supreme court",
     "oklahoma supreme court": "oklahoma supreme court",
-    "okla crim app": "oklahoma court of criminal appeals",
+    "supreme court of oklahoma": "oklahoma supreme court",
+    "oklahoma supreme": "oklahoma supreme court",
+    "oklahoma criminal appeals": "oklahoma court of criminal appeals",
     "oklahoma court of criminal appeals": "oklahoma court of criminal appeals",
+    "court of criminal appeals of oklahoma": "oklahoma court of criminal appeals",
+    "federal circuit": "us court of appeals for the federal circuit",
+    "us court of appeals for the federal circuit": "us court of appeals for the federal circuit",
+    "dc circuit": "us court of appeals for the dc circuit",
+    "us court of appeals for the dc circuit": "us court of appeals for the dc circuit",
+    "us court of appeals for the district of columbia circuit": "us court of appeals for the dc circuit",
 }
+
+_SPECIFIC_CANONICAL_COURTS = frozenset(_COURT_ALIASES.values())
+
+_GENERIC_COURT_WORDS = frozenset(
+    {
+        "court",
+        "courts",
+        "of",
+        "the",
+        "for",
+        "in",
+        "and",
+        "appeals",
+        "appeal",
+        "appellate",
+        "supreme",
+        "district",
+        "circuit",
+        "superior",
+        "trial",
+        "municipal",
+        "county",
+        "state",
+        "federal",
+        "criminal",
+        "civil",
+        "family",
+        "probate",
+        "bankruptcy",
+        "tax",
+        "claims",
+        "us",
+    }
+)
 
 
 def _normalize_court(raw: str) -> str:
     text = _normalize_caption_text(raw)
-    return _COURT_ALIASES.get(text, text)
+    if not text:
+        return ""
+    if text in _COURT_ALIASES:
+        return _COURT_ALIASES[text]
+    expanded = " ".join(_COURT_WORD_ABBREVS.get(tok, tok) for tok in text.split())
+    return _COURT_ALIASES.get(expanded, expanded)
+
+
+def _is_too_general_court(raw: str) -> bool:
+    """Return True when a supplied court string is too generic to identify one court."""
+    norm = _normalize_court(raw)
+    if not norm:
+        return True
+    if norm in _SPECIFIC_CANONICAL_COURTS:
+        return False
+    if norm in _US_STATE_NAMES or norm in {"us", "federal", "state"}:
+        return True
+    words = set(norm.split())
+    return bool(words) and words <= _GENERIC_COURT_WORDS
 
 
 def _courts_match(supplied: str, returned: str) -> bool:
@@ -469,9 +643,9 @@ def _courts_match(supplied: str, returned: str) -> bool:
         return False
     if a == b:
         return True
-    toks_a = _side_tokens(a)
-    toks_b = _side_tokens(b)
-    return bool(toks_a) and bool(toks_b) and (toks_a <= toks_b or toks_b <= toks_a)
+    toks_a = {t for t in a.split() if t not in {"of", "the", "for", "in", "and"}}
+    toks_b = {t for t in b.split() if t not in {"of", "the", "for", "in", "and"}}
+    return len(toks_a) >= 2 and toks_a == toks_b
 
 
 def _is_non_url_string(value: Any) -> bool:
@@ -818,6 +992,11 @@ def build_online_tools(
                 notes.append(
                     "CourtListener's reply did not include a court name, "
                     "so the supplied court was not checked."
+                )
+            elif _is_too_general_court(court):
+                notes.append(
+                    "The supplied court is too general to identify a specific court, "
+                    "so the court was not checked."
                 )
             else:
                 court_checked = True
