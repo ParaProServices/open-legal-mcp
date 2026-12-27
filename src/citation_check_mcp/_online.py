@@ -538,6 +538,7 @@ def _missing_case_name_words(supplied: str, candidate_names: list[str]) -> list[
 
 _DATE_YEAR_RE = re.compile(r"^([1-9][0-9]{3})(?:\b|-)")
 _PAREN_YEAR_RE = re.compile(r"\((?:[^()]*?\s)?([1-9][0-9]{3})\)")
+_NEUTRAL_YEAR_RE = re.compile(r"^\s*([1-9][0-9]{3})\s+[A-Za-z]{2,}(?:\s+[A-Za-z]+){0,3}\s+\d+\b")
 
 
 def _extract_record_year(date_filed: Any) -> int | None:
@@ -548,11 +549,14 @@ def _extract_record_year(date_filed: Any) -> int | None:
 
 
 def _extract_freetext_year(citation: str) -> tuple[int | None, bool]:
-    """Extract a parenthetical year from a free-text citation.
+    """Extract a year from a free-text citation (parenthetical or leading neutral year).
 
-    Returns (year, conflicting_year). Multiple distinct parenthetical years flag conflicting_year.
+    Returns (year, conflicting_year). Multiple distinct years flag conflicting_year.
     """
     years = {int(y) for y in _PAREN_YEAR_RE.findall(citation)}
+    neutral_match = _NEUTRAL_YEAR_RE.match(citation)
+    if neutral_match is not None:
+        years.add(int(neutral_match.group(1)))
     if not years:
         return None, False
     if len(years) > 1:
@@ -652,12 +656,18 @@ _COURT_ALIASES = {
     "u s supreme court": "supreme court of the us",
     "us supreme court": "supreme court of the us",
     "supreme court of the us": "supreme court of the us",
+    "okla": "oklahoma supreme court",
     "oklahoma supreme court": "oklahoma supreme court",
     "supreme court of oklahoma": "oklahoma supreme court",
     "oklahoma supreme": "oklahoma supreme court",
+    "oklacrimapp": "oklahoma court of criminal appeals",
     "oklahoma criminal appeals": "oklahoma court of criminal appeals",
     "oklahoma court of criminal appeals": "oklahoma court of criminal appeals",
     "court of criminal appeals of oklahoma": "oklahoma court of criminal appeals",
+    "oklacivapp": "oklahoma court of civil appeals",
+    "oklahoma civil appeals": "oklahoma court of civil appeals",
+    "oklahoma court of civil appeals": "oklahoma court of civil appeals",
+    "court of civil appeals of oklahoma": "oklahoma court of civil appeals",
 }
 
 _SPECIFIC_CANONICAL_COURTS = frozenset(_COURT_ALIASES.values()) | frozenset(
@@ -1182,11 +1192,20 @@ def build_online_tools(
                     }
                 notes.append("Citation year matched CourtListener's date_filed year.")
         else:
-            notes.append("No year was supplied in the citation, so the year was not checked.")
+            notes.append("No year was read from the citation, so the year was not checked.")
 
         court_checked = False
+        court_note_added = False
         if cited_court is not None and returned_court is not None:
-            if not _courts_match(cited_court, returned_court):
+            if _courts_match(cited_court, returned_court):
+                if court is None:
+                    court_checked = True
+                    court_note_added = True
+                    notes.append("Citation court matched CourtListener's court.")
+            elif (
+                _normalize_court(cited_court) in _SPECIFIC_CANONICAL_COURTS
+                and _normalize_court(returned_court) in _SPECIFIC_CANONICAL_COURTS
+            ):
                 return {
                     "status": "COURT_MISMATCH",
                     "verified": False,
@@ -1205,23 +1224,29 @@ def build_online_tools(
                         "the citation did not match CourtListener's court."
                     ),
                 }
-            if court is None:
-                court_checked = True
-                notes.append("Citation court matched CourtListener's court.")
+            elif court is None:
+                court_note_added = True
+                notes.append(
+                    "CourtListener's court could not be mapped to a known court, "
+                    "so the court was not checked."
+                )
 
         if court is not None:
             if returned_court is None:
+                court_note_added = True
                 notes.append(
                     "CourtListener's reply did not include a court name, "
                     "so the supplied court was not checked."
                 )
             elif _is_too_general_court(court):
+                court_note_added = True
                 notes.append(
                     "The supplied court is too general to identify a specific court, "
                     "so the court was not checked."
                 )
             else:
                 court_checked = True
+                court_note_added = True
                 if not _courts_match(court, returned_court):
                     return {
                         "status": "COURT_MISMATCH",
@@ -1242,6 +1267,18 @@ def build_online_tools(
                         ),
                     }
                 notes.append("Supplied court matched CourtListener's court.")
+
+        if not court_checked and not court_note_added:
+            if returned_court is None:
+                notes.append(
+                    "CourtListener's reply did not include a court name, "
+                    "so the court was not checked."
+                )
+            else:
+                notes.append(
+                    "No recognized court was read from the citation, "
+                    "so the court was not checked."
+                )
 
         notes.append(
             "CourtListener matching confirms case existence in CourtListener only, "
