@@ -6,11 +6,46 @@ import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / ".github" / "workflows" / "publish.yml"
-REGISTRY_WORKFLOW = ROOT / ".github" / "workflows" / "publish-mcp-registry.yml"
+WORKFLOWS_DIR = ROOT / ".github" / "workflows"
+WORKFLOW = WORKFLOWS_DIR / "publish.yml"
+REGISTRY_WORKFLOW = WORKFLOWS_DIR / "publish-mcp-registry.yml"
+CI_WORKFLOW = WORKFLOWS_DIR / "ci.yml"
 
 
 class PublishWorkflowContractTests(unittest.TestCase):
+    def test_all_workflows_pin_actions_set_permissions_and_disable_persist_credentials(self):
+        workflow_files = sorted(WORKFLOWS_DIR.glob("*.yml"))
+        self.assertGreaterEqual(len(workflow_files), 3)
+        for wf in workflow_files:
+            text = wf.read_text(encoding="utf-8")
+            with self.subTest(workflow=wf.name):
+                self.assertRegex(text, r"(?m)^permissions:", f"{wf.name} missing top-level permissions")
+                uses_lines = re.findall(r"^\s*-?\s*uses:\s*([^\s#]+)", text, re.MULTILINE)
+                self.assertTrue(uses_lines, f"{wf.name} has no action uses")
+                for ref in uses_lines:
+                    self.assertRegex(ref, r"^[^@]+@[0-9a-f]{40}$", f"{wf.name}: unpinned action ref: {ref}")
+                if "actions/checkout@" in text:
+                    self.assertIn(
+                        "persist-credentials: false",
+                        text,
+                        f"{wf.name}: actions/checkout must set persist-credentials: false",
+                    )
+
+    def test_registry_workflow_guards_repo_ref_permissions_and_manifests(self):
+        text = REGISTRY_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("permissions: {}", text)
+        self.assertIn("github.repository == 'ParaProServices/open-legal-mcp'", text)
+        self.assertIn("github.ref == 'refs/heads/main'", text)
+        self.assertIn("github.run_attempt == 1", text)
+        self.assertIn('test "$GITHUB_RUN_ATTEMPT" = 1', text)
+        self.assertIn("src/legal_stdio.py", text)
+        self.assertIn("server-ok-ora.json", text)
+        self.assertIn("server-citation-check.json", text)
+        # id-token: write must be scoped to the publish job, never at workflow top level.
+        top_before_jobs = text.split("\njobs:\n", 1)[0]
+        self.assertNotIn("id-token: write", top_before_jobs)
+        self.assertIn("id-token: write", text)
+
     def test_publish_workflow_uses_trusted_publishing_without_tokens(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("permissions: {}", text)

@@ -194,3 +194,54 @@ class OklahomaTests(unittest.TestCase):
                         "matched_markers": ["OKLAHOMA"],
                     },
                 )
+
+    def test_conversational_ok_abstains_and_dotted_title_state_abbrevs_out_of_scope(self):
+        for query in (
+            "OK. How do I get a pardon in my state?",
+            "OK so how do I apply for a commutation?",
+            "OK how does parole work?",
+            "OK what is clemency?",
+            "OK then explain pardon",
+        ):
+            with self.subTest(abstain=query):
+                self.assertEqual(
+                    ok.ok_clemency_scope_check(query),
+                    {
+                        "status": "ABSTAIN_UNCLEAR_JURISDICTION",
+                        "in_scope": False,
+                        "matched_markers": [],
+                    },
+                )
+
+        for query in (
+            "Pa. pardon in OK",
+            "Va. clemency in Oklahoma",
+            "Ga. parole in OK",
+            "La. commutation in Oklahoma",
+            "Md. pardon in OK",
+            "Mo. parole in OK",
+            "Ky. clemency in OK",
+            "Vt. pardon in OK",
+        ):
+            with self.subTest(out_of_scope=query):
+                res = ok.ok_clemency_scope_check(query)
+                self.assertEqual(res["status"], "OUT_OF_SCOPE_NON_OKLAHOMA")
+                self.assertIs(res["in_scope"], False)
+                self.assertTrue(res["matched_markers"])
+
+        for query in (
+            "OK parole",
+            "OK commutation process",
+            "Commutation in Tulsa, OK",
+            "Commutation (OK)",
+            "Oklahoma Ct. of Criminal Appeals parole",
+        ):
+            with self.subTest(keep_in_scope=query):
+                self.assertEqual(
+                    ok.ok_clemency_scope_check(query),
+                    {
+                        "status": "IN_SCOPE_OKLAHOMA",
+                        "in_scope": True,
+                        "matched_markers": ["OKLAHOMA"],
+                    },
+                )

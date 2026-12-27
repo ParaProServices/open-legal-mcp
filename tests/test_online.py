@@ -820,5 +820,324 @@ class ExaLegalSearchTests(unittest.TestCase):
                 self.assertNotIn(secret, json.dumps(res))
 
 
+class CitationMetadataAndPartyMatchingTests(unittest.TestCase):
+    @staticmethod
+    def _cl_ok(clusters, citation="347 U.S. 483"):
+        payload = [
+            {
+                "citation": citation,
+                "normalized_citations": [citation],
+                "status": 200,
+                "clusters": clusters,
+            }
+        ]
+        return HttpResponse(200, {}, json.dumps(payload).encode("utf-8"))
+
+    def test_online_year_and_court_checks_reject_mismatches_and_allow_valid_or_no_year(self):
+        brown_cluster = {
+            "case_name": "Brown v. Board of Education",
+            "court": "Supreme Court of the United States",
+            "date_filed": "1954-05-17",
+            "absolute_url": "/opinion/105221/brown-v-board-of-education/",
+        }
+
+        # Wrong year (structured & free-text) and conflicting neutral/parenthetical year -> METADATA_MISMATCH
+        for cit in (
+            "347 U.S. 483 (2021)",
+            "Brown v. Board, 347 U.S. 483 (2021)",
+            "2021 OK CR 3 (1999)",
+        ):
+            with self.subTest(bad_year=cit):
+                verify, _, _ = _make_tools(lambda *a, _c=cit: self._cl_ok([brown_cluster], citation=_c))
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res = verify(cit)
+                self.assertIs(res["verified"], False)
+                self.assertEqual(res["status"], "METADATA_MISMATCH")
+                self.assertEqual(res["fields"], ["year"])
+
+        # Conflicting court in parenthetical vs reporter -> COURT_MISMATCH
+        verify_cc, _, _ = _make_tools(
+            lambda *a: self._cl_ok([brown_cluster], citation="347 U.S. 483 (Okla. Crim. App. 2021)")
+        )
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_cc = verify_cc("347 U.S. 483 (Okla. Crim. App. 2021)")
+        self.assertIs(res_cc["verified"], False)
+        self.assertEqual(res_cc["status"], "COURT_MISMATCH")
+
+        # Circuit reporter + wrong year/court against 1954 SCOTUS record -> rejected (verified: False)
+        verify_f3d, _, _ = _make_tools(
+            lambda *a: self._cl_ok([brown_cluster], citation="347 F.3d 483 (9th Cir. 2003)")
+        )
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_f3d = verify_f3d("347 F.3d 483 (9th Cir. 2003)")
+        self.assertIs(res_f3d["verified"], False)
+        self.assertIn(res_f3d["status"], ("METADATA_MISMATCH", "COURT_MISMATCH"))
+
+        # Circuit reporter with matching year but wrong court against SCOTUS record -> COURT_MISMATCH
+        verify_f3d_court, _, _ = _make_tools(
+            lambda *a: self._cl_ok([brown_cluster], citation="347 F.3d 483 (9th Cir. 1954)")
+        )
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_f3d_court = verify_f3d_court("347 F.3d 483 (9th Cir. 1954)")
+        self.assertIs(res_f3d_court["verified"], False)
+        self.assertEqual(res_f3d_court["status"], "COURT_MISMATCH")
+
+        # Valid matching year and court -> verified: True, year_checked: True
+        verify_ok, _, _ = _make_tools(
+            lambda *a: self._cl_ok([brown_cluster], citation="347 U.S. 483 (1954)")
+        )
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_ok = verify_ok("347 U.S. 483 (1954)")
+        self.assertEqual(res_ok["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_ok["verified"], True)
+        self.assertIs(res_ok["year_checked"], True)
+        self.assertIs(res_ok["court_checked"], True)
+
+        # Spacing anomaly alone must NOT refuse when year/court match
+        verify_sp, _, _ = _make_tools(
+            lambda *a: self._cl_ok([brown_cluster], citation="347 U.S.483 (1954)")
+        )
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_sp = verify_sp("347 U.S.483 (1954)")
+        self.assertEqual(res_sp["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_sp["verified"], True)
+
+        # No year in citation -> allowed with year_checked: False and note stating year not checked
+        verify_ny, _, _ = _make_tools(lambda *a: self._cl_ok([brown_cluster], citation="347 U.S. 483"))
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_ny = verify_ny("347 U.S. 483")
+        self.assertEqual(res_ny["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_ny["verified"], True)
+        self.assertIs(res_ny["year_checked"], False)
+        self.assertIn("no year was read from the citation", res_ny["note"].lower())
+
+        # No usable date_filed on record -> allowed with year_checked: False and note stating year not checked
+        no_date_cluster = {
+            "case_name": "Brown v. Board of Education",
+            "court": "Supreme Court of the United States",
+            "date_filed": "",
+        }
+        verify_nd, _, _ = _make_tools(lambda *a: self._cl_ok([no_date_cluster], citation="347 U.S. 483 (1954)"))
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_nd = verify_nd("347 U.S. 483 (1954)")
+        self.assertEqual(res_nd["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_nd["verified"], True)
+        self.assertIs(res_nd["year_checked"], False)
+        self.assertIn("year was not checked", res_nd["note"].lower())
+
+    def test_oklahoma_courts_unknown_returned_court_unchecked_notes_and_neutral_freetext_year(self):
+        # 1. Valid Oklahoma citations (full names and CourtListener court IDs) must verify.
+        ok_accept = [
+            ("500 P.2d 100 (Okla. 1972)", "Supreme Court of Oklahoma", "1972-01-01"),
+            ("500 P.2d 100 (Okla. 1972)", "okla", "1972-01-01"),
+            ("2021 OK 3", "okla", "2021-01-01"),
+            ("2021 OK CR 3", "oklacrimapp", "2021-01-01"),
+        ]
+        for cit, cl_court, filed in ok_accept:
+            with self.subTest(ok_accept=(cit, cl_court)):
+                cluster = {"case_name": "State v. Doe", "court": cl_court, "date_filed": filed}
+                verify, _, _ = _make_tools(lambda *a, _cl=cluster, _c=cit: self._cl_ok([_cl], citation=_c))
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res = verify(cit)
+                self.assertEqual(res["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res["verified"], True)
+                self.assertIs(res["court_checked"], True)
+                self.assertIs(res["year_checked"], True)
+
+        # Same Oklahoma citations against the wrong Oklahoma court must refuse with COURT_MISMATCH.
+        ok_reject = [
+            ("500 P.2d 100 (Okla. 1972)", "Court of Criminal Appeals of Oklahoma", "1972-01-01"),
+            ("500 P.2d 100 (Okla. 1972)", "oklacrimapp", "1972-01-01"),
+            ("2021 OK 3", "oklacrimapp", "2021-01-01"),
+            ("2021 OK 3", "oklacivapp", "2021-01-01"),
+            ("2021 OK CR 3", "okla", "2021-01-01"),
+            ("2021 OK CR 3", "oklacivapp", "2021-01-01"),
+        ]
+        for cit, cl_court, filed in ok_reject:
+            with self.subTest(ok_reject=(cit, cl_court)):
+                cluster = {"case_name": "State v. Doe", "court": cl_court, "date_filed": filed}
+                verify, _, _ = _make_tools(lambda *a, _cl=cluster, _c=cit: self._cl_ok([_cl], citation=_c))
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res = verify(cit)
+                self.assertEqual(res["status"], "COURT_MISMATCH")
+                self.assertIs(res["verified"], False)
+
+        # Unmapped returned court name must NOT refuse; court_checked is False with explicit note.
+        unmapped_cluster = {
+            "case_name": "State v. Doe",
+            "court": "Municipal Traffic Tribunal of Nowhere",
+            "date_filed": "2021-01-01",
+        }
+        verify_unm, _, _ = _make_tools(lambda *a: self._cl_ok([unmapped_cluster], citation="2021 OK 3"))
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_unm = verify_unm("2021 OK 3")
+        self.assertEqual(res_unm["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_unm["verified"], True)
+        self.assertIs(res_unm["court_checked"], False)
+        self.assertIn("court was not checked", res_unm["note"].lower())
+
+        # 2. Every VERIFIED_COURTLISTENER reply with court_checked False must explain court not checked.
+        unchecked_court_cases = [
+            (
+                "Brown v. Board, 347 U.S. 483 (Okla. Crim. App. 1954)",
+                {"case_name": "Brown v. Board of Education", "court": "Supreme Court of the United States", "date_filed": "1954-05-17"},
+            ),
+            (
+                "500 P.2d 100 (Okl.Cr. 1972)",
+                {"case_name": "State v. Doe", "court": "Court of Criminal Appeals of Oklahoma", "date_filed": "1972-01-01"},
+            ),
+            (
+                "347 U.S. 483 (1954)",
+                {"case_name": "Brown v. Board of Education", "date_filed": "1954-05-17"},
+            ),
+        ]
+        for cit, cluster in unchecked_court_cases:
+            with self.subTest(unchecked_court=cit):
+                verify_uc, _, _ = _make_tools(lambda *a, _cl=cluster, _c=cit: self._cl_ok([_cl], citation=_c))
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res_uc = verify_uc(cit)
+                self.assertEqual(res_uc["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res_uc["verified"], True)
+                self.assertIs(res_uc["court_checked"], False)
+                self.assertIn("court was not checked", res_uc["note"].lower())
+
+        # 3. Free-text neutral citation ("2021 OK CIV APP 3") reads and checks its leading year.
+        civ_ok = {"case_name": "Doe v. Roe", "court": "oklacivapp", "date_filed": "2021-05-01"}
+        verify_civ_ok, _, _ = _make_tools(lambda *a: self._cl_ok([civ_ok], citation="2021 OK CIV APP 3"))
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_civ_ok = verify_civ_ok("2021 OK CIV APP 3")
+        self.assertEqual(res_civ_ok["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_civ_ok["verified"], True)
+        self.assertIs(res_civ_ok["year_checked"], True)
+        self.assertNotIn("no year was", res_civ_ok["note"].lower())
+
+        civ_bad = {"case_name": "Doe v. Roe", "court": "oklacivapp", "date_filed": "2019-05-01"}
+        verify_civ_bad, _, _ = _make_tools(lambda *a: self._cl_ok([civ_bad], citation="2021 OK CIV APP 3"))
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_civ_bad = verify_civ_bad("2021 OK CIV APP 3")
+        self.assertEqual(res_civ_bad["status"], "METADATA_MISMATCH")
+        self.assertIs(res_civ_bad["verified"], False)
+        self.assertEqual(res_civ_bad["fields"], ["year"])
+
+    def test_two_digit_neutral_year_and_docket_parentheticals(self):
+        # 1. "21 OK CR 3" carries expected_four_digit_year -> treat year as not read (year_checked=False).
+        okcr_cluster = {
+            "case_name": "State v. Doe",
+            "court": "oklacrimapp",
+            "date_filed": "2021-03-01",
+        }
+        verify_2d, _, _ = _make_tools(lambda *a: self._cl_ok([okcr_cluster], citation="21 OK CR 3"))
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_2d = verify_2d("21 OK CR 3")
+        self.assertEqual(res_2d["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_2d["verified"], True)
+        self.assertIs(res_2d["year_checked"], False)
+        self.assertIn("no year was read from the citation", res_2d["note"].lower())
+        self.assertNotIn("(21)", res_2d["note"])
+
+        # 2. Docket numbers in parentheses are NOT treated as years; real dates still are.
+        brown_cluster = {
+            "case_name": "Brown v. Board of Education",
+            "court": "Supreme Court of the United States",
+            "date_filed": "1954-05-17",
+        }
+        # Free-text with docket parenthetical + real year parenthetical must verify with year_checked=True.
+        verify_both, _, _ = _make_tools(
+            lambda *a: self._cl_ok([brown_cluster], citation="347 U.S. 483 (No. 2019) (1954)")
+        )
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_both = verify_both("347 U.S. 483 (No. 2019) (1954)")
+        self.assertEqual(res_both["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_both["verified"], True)
+        self.assertIs(res_both["year_checked"], True)
+
+        # Free-text with only a docket parenthetical (No., Nos., #, Docket) -> year_checked=False.
+        for docket_cit in (
+            "Brown v. Board, 347 U.S. 483 (No. 2019)",
+            "Brown v. Board, 347 U.S. 483 (Nos. 2019)",
+            "Brown v. Board, 347 U.S. 483 (# 2019)",
+            "Brown v. Board, 347 U.S. 483 (#2019)",
+            "Brown v. Board, 347 U.S. 483 (Docket 2019)",
+            "Brown v. Board, 347 U.S. 483 (Docket No. 2019)",
+        ):
+            with self.subTest(docket_cit=docket_cit):
+                verify_dk, _, _ = _make_tools(
+                    lambda *a, _c=docket_cit: self._cl_ok([brown_cluster], citation=_c)
+                )
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res_dk = verify_dk(docket_cit)
+                self.assertEqual(res_dk["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res_dk["verified"], True)
+                self.assertIs(res_dk["year_checked"], False)
+                self.assertIn("no year was read from the citation", res_dk["note"].lower())
+
+        # Real date parentheticals in free-text form must still be read and checked.
+        for dated_cit, filed_year in (
+            ("Brown v. Board, 347 U.S. 483 (1954)", "1954-05-17"),
+            ("Brown v. Board, 347 U.S. 483 (May 17, 1954)", "1954-05-17"),
+            ("State v. Doe, 500 P.2d 100 (Okla. Crim. App. 1972)", "1972-06-01"),
+        ):
+            with self.subTest(dated_cit=dated_cit):
+                cl = {"case_name": "Case", "court": "Supreme Court of the United States", "date_filed": filed_year}
+                verify_dt, _, _ = _make_tools(lambda *a, _cl=cl, _c=dated_cit: self._cl_ok([_cl], citation=_c))
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res_dt = verify_dt(dated_cit)
+                self.assertEqual(res_dt["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res_dt["verified"], True)
+                self.assertIs(res_dt["year_checked"], True)
+
+                wrong_cl = {"case_name": "Case", "court": "Supreme Court of the United States", "date_filed": "1999-01-01"}
+                verify_wrong, _, _ = _make_tools(
+                    lambda *a, _cl=wrong_cl, _c=dated_cit: self._cl_ok([_cl], citation=_c)
+                )
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res_wrong = verify_wrong(dated_cit)
+                self.assertEqual(res_wrong["status"], "METADATA_MISMATCH")
+                self.assertIs(res_wrong["verified"], False)
+                self.assertEqual(res_wrong["fields"], ["year"])
+
+    def test_directional_party_matching_and_ex_parte_filler(self):
+        reject_cases = [
+            ("410 U.S. 113", "Roe v. Wade Memorial Hospital", "Roe v. Wade"),
+            ("418 U.S. 683", "United States v. Nixon Enterprises", "United States v. Nixon"),
+            ("347 U.S. 483", "Smith v. Allen Pharmaceuticals, Inc.", "Smith v. Allen"),
+            ("317 U.S. 1", "Ex parte A", "Ex parte Quirin"),
+            ("576 U.S. 644", "James Obergefell v. Richard Hodges", "Obergefell v. Hodges"),
+        ]
+        for cit, supplied, real_name in reject_cases:
+            with self.subTest(supplied=supplied, real_name=real_name):
+                cluster = {"case_name": real_name, "date_filed": "2015-06-26"}
+                verify, _, _ = _make_tools(lambda *a, _cl=cluster, _c=cit: self._cl_ok([_cl], citation=_c))
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res = verify(cit, case_name=supplied)
+                self.assertEqual(res["status"], "CASE_NAME_MISMATCH")
+                self.assertIs(res["verified"], False)
+                self.assertIn(real_name, res["note"])
+
+        # Supplied extra words are surfaced in the note so a reader can compare.
+        cluster_ob = {"case_name": "Obergefell v. Hodges", "date_filed": "2015-06-26"}
+        verify_ob, _, _ = _make_tools(lambda *a: self._cl_ok([cluster_ob], citation="576 U.S. 644"))
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_ob = verify_ob("576 U.S. 644", case_name="James Obergefell v. Hodges")
+        self.assertEqual(res_ob["status"], "CASE_NAME_MISMATCH")
+        self.assertIn("james", res_ob["note"])
+        self.assertIn("Obergefell v. Hodges", res_ob["note"])
+
+        # Valid shorter supplied names still match fuller record captions.
+        accept_cases = [
+            ("576 U.S. 644", "Obergefell v. Hodges", "James Obergefell v. Richard Hodges"),
+            ("387 U.S. 1", "In re Gault", "In the Matter of Paul L. Gault"),
+            ("387 U.S. 1", "In re Gault", "In re Gault"),
+        ]
+        for cit, supplied, real_name in accept_cases:
+            with self.subTest(accept=supplied, real_name=real_name):
+                cluster = {"case_name": real_name, "date_filed": "1967-05-15"}
+                verify, _, _ = _make_tools(lambda *a, _cl=cluster, _c=cit: self._cl_ok([_cl], citation=_c))
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res = verify(cit, case_name=supplied)
+                self.assertEqual(res["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res["verified"], True)
+
+
 if __name__ == "__main__":
     unittest.main()

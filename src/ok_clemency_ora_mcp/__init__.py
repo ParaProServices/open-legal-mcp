@@ -120,6 +120,17 @@ DOTTED_ABBREV = re.compile(
     r"(?<![A-Za-z])(Mass|Ill|Miss|Wash|Ore|Ark)\.",
     re.I,
 )
+# Title-case two-letter dotted state abbreviations (omitting Ct.=Court and ambiguous "Me.").
+DOTTED_STATE_TITLE = re.compile(
+    r"(?<![A-Za-z])(Va|Pa|Ga|La|Md|Mo|Ky|Vt)\.(?![A-Za-z])"
+)
+# Conversational "OK." or "OK so/how/what/then ..." opening a sentence.
+_LEADING_CONVERSATIONAL_OK = re.compile(
+    r"^\s*OK(?=(?:[.:;\-\u2013\u2014])|"
+    r"\s+(?i:so|how|what|when|where|why|who|then|well|but|now|can|could|"
+    r"do|does|did|is|are|will|would|please|thanks?|yes|no|yeah|sure|got|"
+    r"wait|let|tell|explain|i|we|you|my)\b)"
+)
 FEDERAL_US = re.compile(
     r"(?<![A-Za-z])(?:u\.s\.|united states)\s+"
     r"(?:pardon|parole|clemency|commutation|prisons?|bureau|sentenc|convict|offense|court|foia|ora|open records|records)\b",
@@ -135,6 +146,8 @@ def ok_clemency_scope_check(query: str) -> Object:
     markers: set[str] = set()
     for m in DOTTED_ABBREV.finditer(query):
         markers.add(m.group(1).upper() + ".")
+    for m in DOTTED_STATE_TITLE.finditer(query):
+        markers.add(m.group(1).upper() + ".")
     if FEDERAL_US.search(query):
         markers.add("US_FEDERAL")
     normalized = re.sub(r"(?<![A-Za-z])W\.?\s*Va\.?(?![A-Za-z])", " WV ", query, flags=re.I)
@@ -143,8 +156,9 @@ def ok_clemency_scope_check(query: str) -> Object:
     )
     # Strip court abbreviation "Ct." (title case with period) so it does not match Connecticut.
     normalized = re.sub(r"(?<![0-9A-Za-z])Ct\.(?![0-9A-Za-z])", " Court ", normalized)
-    # Strip interjection "OK," / "OK!" / "OK?" so conversational affirmations do not match Oklahoma.
+    # Strip interjection "OK," / "OK!" / "OK?" and leading conversational "OK." / "OK so/how/what/then ...".
     normalized_no_interj = re.sub(r"(?<![0-9A-Za-z])OK(?=[,!?])", " ", normalized)
+    normalized_no_interj = _LEADING_CONVERSATIONAL_OK.sub(" ", normalized_no_interj)
     # Tokenize standalone alphabetic words without splitting digits from ordinals (e.g., "2nd").
     raw_tokens = re.findall(r"(?<![0-9A-Za-z])[A-Za-z]+(?![0-9A-Za-z])", normalized_no_interj)
     words = " ".join(raw_tokens)
