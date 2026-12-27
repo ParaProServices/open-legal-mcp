@@ -168,7 +168,7 @@ When `--online` is enabled, tool inputs leave your machine:
 
 | Tool | Source | Purpose & verification boundary |
 | --- | --- | --- |
-| `verify_citation_online` | CourtListener Citation Lookup API v4 (`www.courtlistener.com`) | Checks one case citation (`citation`, optional `case_name`, optional `court`). **Only this tool can return `verified: true` (`VERIFIED_COURTLISTENER`).** Confirms case existence in CourtListener only—never holding, precedential value, or current validity. |
+| `verify_citation_online` | CourtListener Citation Lookup API v4 (`www.courtlistener.com`) | Checks one case citation (`citation`, optional `case_name`, optional `court`). **Among the online tools, only this tool can return `verified: true` (`VERIFIED_COURTLISTENER`); offline `verify_citation_against_catalog` can also return `verified: true` (`VERIFIED_EXACT`) for the bundled 3-record catalog.** Confirms case existence in CourtListener only—never holding, precedential value, or current validity. |
 | `search_public_legal_web` | Exa `/search` (`api.exa.ai`) | Searches public legal web pages (`query`, optional `num_results` `1`–`10`, optional `search_type` `auto`/`fast`/`lite`/`instant`). **Always returns `verified: false` (`FOUND_NOT_VERIFIED`, labeled "found, not verified")** and never verifies a citation. |
 
 Key rules for `verify_citation_online`:

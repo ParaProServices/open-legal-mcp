@@ -3,15 +3,87 @@ name: Publish open-legal-mcp to Official MCP Registry
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
+
+concurrency:
+  group: open-legal-mcp-registry-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
   publish:
+    if: github.repository == 'ParaProServices/open-legal-mcp' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Refuse re-run of publish job
+        run: test "$GITHUB_RUN_ATTEMPT" = 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify pyproject.toml, legal_stdio.VERSION, and server manifests match
+        run: |
+          python - <<'PY'
+          import ast, json, pathlib, re, sys, tomllib
+
+          pp = pathlib.Path("pyproject.toml")
+          proj = tomllib.loads(pp.read_text(encoding="utf-8"))["project"]
+          if proj["name"] != "open-legal-mcp":
+              sys.exit(f"{pp}: expected name 'open-legal-mcp', got {proj['name']!r}")
+          expected_version = proj["version"]
+          if not re.fullmatch(r"\d+\.\d+\.\d+((a|b|rc)\d+)?", expected_version):
+              sys.exit(f"{pp}: invalid version format {expected_version!r}")
+
+          version_path = pathlib.Path("src/legal_stdio.py")
+          tree = ast.parse(version_path.read_text(encoding="utf-8"))
+          found_version = None
+          for node in tree.body:
+              if isinstance(node, ast.Assign) and any(
+                  isinstance(t, ast.Name) and t.id == "VERSION" for t in node.targets
+              ):
+                  found_version = ast.literal_eval(node.value)
+          if found_version != expected_version:
+              sys.exit(
+                  f"{version_path}: VERSION={found_version!r} != {expected_version!r}"
+              )
+
+          for manifest_name in ("server-ok-ora.json", "server-citation-check.json"):
+              manifest = json.loads(
+                  pathlib.Path(manifest_name).read_text(encoding="utf-8")
+              )
+              if manifest.get("version") != expected_version:
+                  sys.exit(
+                      f"{manifest_name}: version {manifest.get('version')!r} != {expected_version!r}"
+                  )
+              pkgs = manifest.get("packages", [])
+              if not pkgs:
+                  sys.exit(f"{manifest_name}: missing packages array")
+              for pkg_entry in pkgs:
+                  if pkg_entry.get("identifier") != "open-legal-mcp":
+                      sys.exit(
+                          f"{manifest_name}: unexpected package identifier {pkg_entry.get('identifier')!r}"
+                      )
+                  if pkg_entry.get("version") != expected_version:
+                      sys.exit(
+                          f"{manifest_name}: package version {pkg_entry.get('version')!r} != {expected_version!r}"
+                      )
+
+          print(
+              f"OK: pyproject.toml, src/legal_stdio.py, server-ok-ora.json, and "
+              f"server-citation-check.json agree on version {expected_version}"
+          )
+          PY
+
       - name: Install checksum-verified mcp-publisher v1.8.30
         run: |
           curl -fsSL -o mcp-publisher.tar.gz \
@@ -19,6 +91,7 @@ jobs:
           echo "a0d546ee7d174b8c47465be5053df11992faf805cc13fb76720cb5c7b446247f  mcp-publisher.tar.gz" | sha256sum -c -
           tar -xzf mcp-publisher.tar.gz mcp-publisher
           chmod +x mcp-publisher
+
       - name: Authenticate via GitHub OIDC and publish to Official MCP Registry
         run: |
           ./mcp-publisher login github-oidc

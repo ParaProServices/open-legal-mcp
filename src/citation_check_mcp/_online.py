@@ -296,6 +296,7 @@ _NOISE_TOKENS = frozenset(
         "in",
         "re",
         "ex",
+        "parte",
         "rel",
         "et",
         "al",
@@ -504,9 +505,59 @@ def _party_side_matches(a: str, b: str) -> bool:
         return False
     if toks_a == toks_b:
         return True
-    # Allow shorter party form when every meaningful token of the shorter side appears in the longer side
-    # (e.g., "Obergefell" in "James Obergefell", "Hodges" in "Richard Hodges").
-    return toks_a <= toks_b or toks_b <= toks_a
+    # Directional subset match: only the supplied side (a) may be shorter than the record side (b)
+    # (e.g., "Obergefell" matches "James Obergefell", but "Wade Memorial Hospital" does not match "Wade").
+    return toks_a <= toks_b
+
+
+def _missing_case_name_words(supplied: str, candidate_names: list[str]) -> list[str]:
+    """Return meaningful tokens in `supplied` absent from the closest candidate record name."""
+    norm_supplied = _normalize_caption_text(supplied)
+    if not norm_supplied or not candidate_names:
+        return []
+    supplied_parts = re.split(r"\s+v\s+", norm_supplied, maxsplit=1)
+    best_missing: list[str] | None = None
+    for raw_cand in candidate_names:
+        norm_cand = _normalize_caption_text(raw_cand)
+        if not norm_cand:
+            continue
+        cand_parts = re.split(r"\s+v\s+", norm_cand, maxsplit=1)
+        missing: set[str] = set()
+        if len(supplied_parts) == 2 and len(cand_parts) == 2:
+            for s_part, c_part in zip(supplied_parts, cand_parts):
+                if _classify_gov_party(s_part) is not None and _party_side_matches(s_part, c_part):
+                    continue
+                missing |= _side_tokens(s_part) - _side_tokens(c_part)
+        else:
+            missing = _side_tokens(norm_supplied) - _side_tokens(norm_cand)
+        ordered = sorted(missing)
+        if best_missing is None or len(ordered) < len(best_missing):
+            best_missing = ordered
+    return best_missing or []
+
+
+_DATE_YEAR_RE = re.compile(r"^([1-9][0-9]{3})(?:\b|-)")
+_PAREN_YEAR_RE = re.compile(r"\((?:[^()]*?\s)?([1-9][0-9]{3})\)")
+
+
+def _extract_record_year(date_filed: Any) -> int | None:
+    if not isinstance(date_filed, str):
+        return None
+    m = _DATE_YEAR_RE.match(date_filed.strip())
+    return int(m.group(1)) if m else None
+
+
+def _extract_freetext_year(citation: str) -> tuple[int | None, bool]:
+    """Extract a parenthetical year from a free-text citation.
+
+    Returns (year, conflicting_year). Multiple distinct parenthetical years flag conflicting_year.
+    """
+    years = {int(y) for y in _PAREN_YEAR_RE.findall(citation)}
+    if not years:
+        return None, False
+    if len(years) > 1:
+        return None, True
+    return next(iter(years)), False
 
 
 def _case_names_match(supplied: str, candidate_names: list[str]) -> bool:
@@ -1012,12 +1063,32 @@ def build_online_tools(
         summary = _summarize_cluster(cluster)
         cluster_names = summary["case_names"]
         returned_court = summary["court"]
+        returned_year = _extract_record_year(summary["date_filed"])
+
+        anomalies = list(parsed.get("anomalies") or ())
+        if parsed.get("kind") == "case":
+            cited_year: int | None = parsed.get("year")
+            cited_court: str | None = parsed.get("court")
+            has_conflicting_year = "conflicting_year" in anomalies
+            has_conflicting_court = "conflicting_court" in anomalies
+        else:
+            cited_year, has_conflicting_year = _extract_freetext_year(citation)
+            cited_court = None
+            has_conflicting_court = False
 
         notes: list[str] = []
         case_name_checked = False
         if case_name is not None:
             case_name_checked = True
             if not cluster_names or not _case_names_match(case_name, cluster_names):
+                missing_words = _missing_case_name_words(case_name, cluster_names)
+                record_label = summary["case_name"] or "(unnamed record)"
+                detail = (
+                    f" Supplied name contains words not in the record ({', '.join(missing_words)}); "
+                    f"record name is {record_label!r}."
+                    if missing_words
+                    else f" Record name is {record_label!r}."
+                )
                 return {
                     "status": "CASE_NAME_MISMATCH",
                     "verified": False,
@@ -1032,7 +1103,7 @@ def build_online_tools(
                     "courtlistener_url": summary["courtlistener_url"],
                     "note": (
                         "Citation matched a CourtListener record, but the supplied case_name "
-                        "did not match CourtListener's case name."
+                        f"did not match CourtListener's case name.{detail}"
                     ),
                 }
             notes.append("Citation and case_name matched a CourtListener case record.")
@@ -1042,7 +1113,102 @@ def build_online_tools(
                 "so the case name was not checked."
             )
 
+        if has_conflicting_court:
+            return {
+                "status": "COURT_MISMATCH",
+                "verified": False,
+                "source": "courtlistener",
+                "case_name_checked": case_name_checked,
+                "court_checked": True,
+                "court_matched": False,
+                "case_name": summary["case_name"],
+                "court": returned_court,
+                "date_filed": summary["date_filed"],
+                "normalized_citations": norm_cits,
+                "courtlistener_url": summary["courtlistener_url"],
+                "note": (
+                    "Citation matched a CourtListener record, but the parenthetical court "
+                    "in the citation conflicts with the reporter."
+                ),
+            }
+
+        year_checked = False
+        if has_conflicting_year:
+            return {
+                "status": "METADATA_MISMATCH",
+                "verified": False,
+                "fields": ["year"],
+                "source": "courtlistener",
+                "case_name_checked": case_name_checked,
+                "year_checked": True,
+                "year_matched": False,
+                "case_name": summary["case_name"],
+                "court": returned_court,
+                "date_filed": summary["date_filed"],
+                "normalized_citations": norm_cits,
+                "courtlistener_url": summary["courtlistener_url"],
+                "note": (
+                    "Citation matched a CourtListener record, but the citation contains "
+                    "conflicting years."
+                ),
+            }
+        if cited_year is not None:
+            if returned_year is None:
+                notes.append(
+                    "CourtListener's reply did not include a usable date_filed year, "
+                    "so the citation year was not checked."
+                )
+            else:
+                year_checked = True
+                if cited_year != returned_year:
+                    return {
+                        "status": "METADATA_MISMATCH",
+                        "verified": False,
+                        "fields": ["year"],
+                        "source": "courtlistener",
+                        "case_name_checked": case_name_checked,
+                        "year_checked": True,
+                        "year_matched": False,
+                        "case_name": summary["case_name"],
+                        "court": returned_court,
+                        "date_filed": summary["date_filed"],
+                        "normalized_citations": norm_cits,
+                        "courtlistener_url": summary["courtlistener_url"],
+                        "note": (
+                            f"Citation matched a CourtListener record, but the citation year "
+                            f"({cited_year}) did not match CourtListener's date_filed year "
+                            f"({returned_year})."
+                        ),
+                    }
+                notes.append("Citation year matched CourtListener's date_filed year.")
+        else:
+            notes.append("No year was supplied in the citation, so the year was not checked.")
+
         court_checked = False
+        if cited_court is not None and returned_court is not None:
+            if not _courts_match(cited_court, returned_court):
+                return {
+                    "status": "COURT_MISMATCH",
+                    "verified": False,
+                    "source": "courtlistener",
+                    "case_name_checked": case_name_checked,
+                    "year_checked": year_checked,
+                    "court_checked": True,
+                    "court_matched": False,
+                    "case_name": summary["case_name"],
+                    "court": returned_court,
+                    "date_filed": summary["date_filed"],
+                    "normalized_citations": norm_cits,
+                    "courtlistener_url": summary["courtlistener_url"],
+                    "note": (
+                        "Citation matched a CourtListener record, but the court indicated by "
+                        "the citation did not match CourtListener's court."
+                    ),
+                }
+            if court is None:
+                court_checked = True
+                notes.append("Citation court matched CourtListener's court.")
+
         if court is not None:
             if returned_court is None:
                 notes.append(
@@ -1062,6 +1228,7 @@ def build_online_tools(
                         "verified": False,
                         "source": "courtlistener",
                         "case_name_checked": case_name_checked,
+                        "year_checked": year_checked,
                         "court_checked": True,
                         "court_matched": False,
                         "case_name": summary["case_name"],
@@ -1085,6 +1252,7 @@ def build_online_tools(
             "verified": True,
             "source": "courtlistener",
             "case_name_checked": case_name_checked,
+            "year_checked": year_checked,
             "court_checked": court_checked,
             "case_name": summary["case_name"],
             "court": returned_court,
