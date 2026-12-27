@@ -1019,6 +1019,83 @@ class CitationMetadataAndPartyMatchingTests(unittest.TestCase):
         self.assertIs(res_civ_bad["verified"], False)
         self.assertEqual(res_civ_bad["fields"], ["year"])
 
+    def test_two_digit_neutral_year_and_docket_parentheticals(self):
+        # 1. "21 OK CR 3" carries expected_four_digit_year -> treat year as not read (year_checked=False).
+        okcr_cluster = {
+            "case_name": "State v. Doe",
+            "court": "oklacrimapp",
+            "date_filed": "2021-03-01",
+        }
+        verify_2d, _, _ = _make_tools(lambda *a: self._cl_ok([okcr_cluster], citation="21 OK CR 3"))
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_2d = verify_2d("21 OK CR 3")
+        self.assertEqual(res_2d["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_2d["verified"], True)
+        self.assertIs(res_2d["year_checked"], False)
+        self.assertIn("no year was read from the citation", res_2d["note"].lower())
+        self.assertNotIn("(21)", res_2d["note"])
+
+        # 2. Docket numbers in parentheses are NOT treated as years; real dates still are.
+        brown_cluster = {
+            "case_name": "Brown v. Board of Education",
+            "court": "Supreme Court of the United States",
+            "date_filed": "1954-05-17",
+        }
+        # Free-text with docket parenthetical + real year parenthetical must verify with year_checked=True.
+        verify_both, _, _ = _make_tools(
+            lambda *a: self._cl_ok([brown_cluster], citation="347 U.S. 483 (No. 2019) (1954)")
+        )
+        with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+            res_both = verify_both("347 U.S. 483 (No. 2019) (1954)")
+        self.assertEqual(res_both["status"], "VERIFIED_COURTLISTENER")
+        self.assertIs(res_both["verified"], True)
+        self.assertIs(res_both["year_checked"], True)
+
+        # Free-text with only a docket parenthetical (No., Nos., #, Docket) -> year_checked=False.
+        for docket_cit in (
+            "Brown v. Board, 347 U.S. 483 (No. 2019)",
+            "Brown v. Board, 347 U.S. 483 (Nos. 2019)",
+            "Brown v. Board, 347 U.S. 483 (# 2019)",
+            "Brown v. Board, 347 U.S. 483 (#2019)",
+            "Brown v. Board, 347 U.S. 483 (Docket 2019)",
+            "Brown v. Board, 347 U.S. 483 (Docket No. 2019)",
+        ):
+            with self.subTest(docket_cit=docket_cit):
+                verify_dk, _, _ = _make_tools(
+                    lambda *a, _c=docket_cit: self._cl_ok([brown_cluster], citation=_c)
+                )
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res_dk = verify_dk(docket_cit)
+                self.assertEqual(res_dk["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res_dk["verified"], True)
+                self.assertIs(res_dk["year_checked"], False)
+                self.assertIn("no year was read from the citation", res_dk["note"].lower())
+
+        # Real date parentheticals in free-text form must still be read and checked.
+        for dated_cit, filed_year in (
+            ("Brown v. Board, 347 U.S. 483 (1954)", "1954-05-17"),
+            ("Brown v. Board, 347 U.S. 483 (May 17, 1954)", "1954-05-17"),
+            ("State v. Doe, 500 P.2d 100 (Okla. Crim. App. 1972)", "1972-06-01"),
+        ):
+            with self.subTest(dated_cit=dated_cit):
+                cl = {"case_name": "Case", "court": "Supreme Court of the United States", "date_filed": filed_year}
+                verify_dt, _, _ = _make_tools(lambda *a, _cl=cl, _c=dated_cit: self._cl_ok([_cl], citation=_c))
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res_dt = verify_dt(dated_cit)
+                self.assertEqual(res_dt["status"], "VERIFIED_COURTLISTENER")
+                self.assertIs(res_dt["verified"], True)
+                self.assertIs(res_dt["year_checked"], True)
+
+                wrong_cl = {"case_name": "Case", "court": "Supreme Court of the United States", "date_filed": "1999-01-01"}
+                verify_wrong, _, _ = _make_tools(
+                    lambda *a, _cl=wrong_cl, _c=dated_cit: self._cl_ok([_cl], citation=_c)
+                )
+                with patch.dict(os.environ, {"COURTLISTENER_API_TOKEN": "cl-tok"}, clear=True):
+                    res_wrong = verify_wrong(dated_cit)
+                self.assertEqual(res_wrong["status"], "METADATA_MISMATCH")
+                self.assertIs(res_wrong["verified"], False)
+                self.assertEqual(res_wrong["fields"], ["year"])
+
     def test_directional_party_matching_and_ex_parte_filler(self):
         reject_cases = [
             ("410 U.S. 113", "Roe v. Wade Memorial Hospital", "Roe v. Wade"),

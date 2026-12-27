@@ -537,7 +537,12 @@ def _missing_case_name_words(supplied: str, candidate_names: list[str]) -> list[
 
 
 _DATE_YEAR_RE = re.compile(r"^([1-9][0-9]{3})(?:\b|-)")
-_PAREN_YEAR_RE = re.compile(r"\((?:[^()]*?\s)?([1-9][0-9]{3})\)")
+_PAREN_GROUP_RE = re.compile(r"\(([^()]+)\)")
+_PAREN_TRAILING_YEAR_RE = re.compile(r"^(.*?)(?:^|\s)([1-9][0-9]{3})\s*$")
+_DOCKET_PREFIX_RE = re.compile(
+    r"(?:^|[\s,;:])(?:nos?\.?|docket(?:\s+nos?\.?)?|#)\s*$",
+    re.I,
+)
 _NEUTRAL_YEAR_RE = re.compile(r"^\s*([1-9][0-9]{3})\s+[A-Za-z]{2,}(?:\s+[A-Za-z]+){0,3}\s+\d+\b")
 
 
@@ -551,9 +556,18 @@ def _extract_record_year(date_filed: Any) -> int | None:
 def _extract_freetext_year(citation: str) -> tuple[int | None, bool]:
     """Extract a year from a free-text citation (parenthetical or leading neutral year).
 
+    Skips docket numbers following No., Nos., #, or Docket inside parentheses.
     Returns (year, conflicting_year). Multiple distinct years flag conflicting_year.
     """
-    years = {int(y) for y in _PAREN_YEAR_RE.findall(citation)}
+    years: set[int] = set()
+    for group in _PAREN_GROUP_RE.findall(citation):
+        m = _PAREN_TRAILING_YEAR_RE.match(group.strip())
+        if m is None:
+            continue
+        prefix, year_str = m.group(1), m.group(2)
+        if _DOCKET_PREFIX_RE.search(prefix):
+            continue
+        years.add(int(year_str))
     neutral_match = _NEUTRAL_YEAR_RE.match(citation)
     if neutral_match is not None:
         years.add(int(neutral_match.group(1)))
@@ -1077,7 +1091,9 @@ def build_online_tools(
 
         anomalies = list(parsed.get("anomalies") or ())
         if parsed.get("kind") == "case":
-            cited_year: int | None = parsed.get("year")
+            cited_year: int | None = (
+                None if "expected_four_digit_year" in anomalies else parsed.get("year")
+            )
             cited_court: str | None = parsed.get("court")
             has_conflicting_year = "conflicting_year" in anomalies
             has_conflicting_court = "conflicting_court" in anomalies
